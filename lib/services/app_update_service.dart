@@ -6,8 +6,8 @@ import 'package:http/http.dart' as http;
 import '../theme/heat_theme.dart';
 import 'app_update_page.dart';
 
-const String appVersionLabel = '1.7.0';
-const int appBuildNumber = 8;
+const String appVersionLabel = '1.8.0';
+const int appBuildNumber = 9;
 
 class RemoteAppVersion {
   const RemoteAppVersion({

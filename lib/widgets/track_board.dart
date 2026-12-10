@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import '../models/expansion_rules.dart';
 import '../models/shadow_bot.dart';
 import '../models/track_data.dart';
 import '../theme/heat_theme.dart';
@@ -9,22 +12,28 @@ import '../theme/heat_theme.dart';
 class TrackBoard extends StatefulWidget {
   const TrackBoard({
     super.key,
+    required this.track,
     required this.racers,
     required this.playerProgress,
     required this.nextCornerInfo,
     required this.pendingStepsToMove,
     required this.showSpaceMarkers,
     this.activeRacerId,
+    this.weatherSetup,
+    this.pressCornerIds = const {},
     this.onStepForwardTapped,
     this.onBoardTouchChanged,
   });
 
+  final TrackConfig track;
   final List<RacerTrackState> racers;
   final int playerProgress;
   final NextCornerInfo nextCornerInfo;
   final int pendingStepsToMove;
   final bool showSpaceMarkers;
   final String? activeRacerId;
+  final TrackWeatherSetup? weatherSetup;
+  final Set<int> pressCornerIds;
   final VoidCallback? onStepForwardTapped;
   final ValueChanged<bool>? onBoardTouchChanged;
 
@@ -77,7 +86,7 @@ class _TrackBoardState extends State<TrackBoard> {
 
   void _centerOnCar() {
     if (_viewportSize == Size.zero) return;
-    final carSpace = DeutschlandTrack.spaceForProgress(widget.playerProgress);
+    final carSpace = widget.track.spaceForProgress(widget.playerProgress);
     final targetScale = _currentScale < 2.0 ? 2.4 : _currentScale;
 
     final boardRect = _computeBoardRect(_viewportSize);
@@ -97,7 +106,7 @@ class _TrackBoardState extends State<TrackBoard> {
   }
 
   Rect _computeBoardRect(Size viewport) {
-    const ratio = DeutschlandTrack.imageAspectRatio;
+    final ratio = widget.track.imageAspectRatio;
     final viewRatio = viewport.width / viewport.height;
     if (viewRatio > ratio) {
       final h = viewport.height;
@@ -115,7 +124,7 @@ class _TrackBoardState extends State<TrackBoard> {
     final previewSpaces = <TrackSpace>[];
     for (var s = 1; s <= widget.pendingStepsToMove; s++) {
       previewSpaces.add(
-        DeutschlandTrack.spaceForProgress(widget.playerProgress + s),
+        widget.track.spaceForProgress(widget.playerProgress + s),
       );
     }
     final nextSpace = previewSpaces.isEmpty ? null : previewSpaces.first;
@@ -153,7 +162,7 @@ class _TrackBoardState extends State<TrackBoard> {
                         height: _viewportSize.height,
                         child: Center(
                           child: AspectRatio(
-                            aspectRatio: DeutschlandTrack.imageAspectRatio,
+                            aspectRatio: widget.track.imageAspectRatio,
                             child: LayoutBuilder(
                               builder: (context, constraints) {
                                 final width = constraints.maxWidth;
@@ -167,9 +176,26 @@ class _TrackBoardState extends State<TrackBoard> {
                                   fit: StackFit.expand,
                                   children: [
                                     Image.asset(
-                                      'assets/images/deutschland.jpg',
+                                      widget.track.assetPath,
                                       fit: BoxFit.fill,
                                     ),
+
+                                    // Badges Presse & État de la piste décalés vers l'intérieur
+                                    // pour ne jamais chevaucher le cercle de vitesse ni couper le circuit
+                                    for (final corner in widget.track.corners)
+                                      if (widget.pressCornerIds
+                                              .contains(corner.id) ||
+                                          widget.weatherSetup?.cornerTokens
+                                                  .containsKey(corner.id) ==
+                                              true ||
+                                          widget.weatherSetup?.sectorTokens
+                                                  .containsKey(corner.id) ==
+                                              true)
+                                        _buildPositionedCornerBadge(
+                                          corner: corner,
+                                          width: width,
+                                          height: height,
+                                        ),
 
                                     // Repères dynamiques calculés UNIQUEMENT entre
                                     // la voiture du joueur et le prochain virage
@@ -180,7 +206,7 @@ class _TrackBoardState extends State<TrackBoard> {
                                           .map((entry) {
                                         final stepDistance = entry.key + 1;
                                         final space =
-                                            DeutschlandTrack.spaceForProgress(
+                                            widget.track.spaceForProgress(
                                           entry.value,
                                         );
                                         final isLastBeforeCorner =
@@ -256,7 +282,7 @@ class _TrackBoardState extends State<TrackBoard> {
                                               ),
                                               alignment: Alignment.center,
                                               child: Text(
-                                                '${cornerInfo.corner!.speedLimit}',
+                                                '${widget.weatherSetup?.effectiveSpeedLimit(cornerInfo.corner!) ?? cornerInfo.corner!.speedLimit}',
                                                 style: TextStyle(
                                                   color: Colors.white,
                                                   fontWeight: FontWeight.w900,
@@ -474,6 +500,70 @@ class _TrackBoardState extends State<TrackBoard> {
     );
   }
 
+  Widget _buildPositionedCornerBadge({
+    required TrackCorner corner,
+    required double width,
+    required double height,
+  }) {
+    final dx = 0.5 - corner.linePosition.dx;
+    final dy = 0.5 - corner.linePosition.dy;
+    final len = math.sqrt(dx * dx + dy * dy);
+    final ux = len > 0.001 ? dx / len : 0.0;
+    final uy = len > 0.001 ? dy / len : 0.0;
+
+    // Décalage vers l'intérieur du circuit pour dégager la piste et l'indicateur rouge
+    final nx = (corner.linePosition.dx + ux * 0.068).clamp(0.06, 0.90);
+    final ny = (corner.linePosition.dy + uy * 0.068).clamp(0.06, 0.92);
+
+    return Positioned(
+      left: (nx * width - 28).clamp(6.0, math.max(6.0, width - 86)),
+      top: (ny * height - 10).clamp(6.0, math.max(6.0, height - 24)),
+      child: IgnorePointer(
+        child: _buildCornerConditionBadge(corner),
+      ),
+    );
+  }
+
+  Widget _buildCornerConditionBadge(TrackCorner corner) {
+    final hasPress = widget.pressCornerIds.contains(corner.id);
+    final cToken = widget.weatherSetup?.cornerTokens[corner.id];
+    final sToken = widget.weatherSetup?.sectorTokens[corner.id];
+    final tokenLabel = cToken?.shortLabel ?? sToken?.shortLabel;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: HeatColors.navyHeader.withValues(alpha: 0.90),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(
+          color: hasPress ? HeatColors.heatGold : Colors.white70,
+          width: 1.1,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (hasPress)
+            const Text(
+              '📰',
+              style: TextStyle(fontSize: 9, height: 1),
+            ),
+          if (hasPress && tokenLabel != null) const SizedBox(width: 2),
+          if (tokenLabel != null)
+            Text(
+              tokenLabel,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 8.5,
+                fontWeight: FontWeight.w900,
+                height: 1.05,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildPositionedCar({
     required RacerTrackState racer,
     required double width,
@@ -481,7 +571,7 @@ class _TrackBoardState extends State<TrackBoard> {
     required double carLength,
     required double carThickness,
   }) {
-    final space = DeutschlandTrack.spaceForProgress(racer.progress);
+    final space = widget.track.spaceForProgress(racer.progress);
     final carsOnSameSpace = widget.racers
         .where((other) => !other.finished && other.progress == racer.progress)
         .length;

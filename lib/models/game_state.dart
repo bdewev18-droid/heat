@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../theme/heat_theme.dart';
+import 'expansion_rules.dart';
 import 'heat_card.dart';
 import 'shadow_bot.dart';
 import 'track_data.dart';
@@ -217,22 +218,33 @@ class _GameSnapshot {
 /// - Annulation action par action + Recommencer la manche en cours
 class HeatGameController extends ChangeNotifier {
   HeatGameController({
-    int totalLaps = DeutschlandTrack.defaultLaps,
+    TrackConfig? track,
+    int? totalLaps,
     bool includeStartingUpgrades = false,
     bool includeBonusCards = false,
+    bool enableWeatherAndPress = true,
     int playerCount = 3,
     int? fixedStartPosition,
+    List<HeatCard> initialExtraDeckCards = const [],
+    this.startingSponsorCount = 0,
+    this.doublePressSponsors = false,
+    this.slowPressSponsors = false,
     Random? random,
-  })  : _totalLaps = totalLaps,
+  })  : _track = track ?? TrackCatalog.deutschland,
+        _totalLaps = totalLaps ?? (track ?? TrackCatalog.deutschland).defaultLaps,
         _includeStartingUpgrades = includeStartingUpgrades,
         _includeBonusCards = includeBonusCards,
+        _enableWeatherAndPress = enableWeatherAndPress,
         _playerCount = playerCount.clamp(1, 8),
         _fixedStartPosition = fixedStartPosition,
+        _initialExtraDeckCards = List<HeatCard>.from(initialExtraDeckCards),
         _random = random ?? Random() {
     resetRace(
-      totalLaps: totalLaps,
+      track: _track,
+      totalLaps: _totalLaps,
       includeStartingUpgrades: includeStartingUpgrades,
       includeBonusCards: includeBonusCards,
+      enableWeatherAndPress: enableWeatherAndPress,
       playerCount: _playerCount,
       fixedStartPosition: fixedStartPosition,
     );
@@ -241,12 +253,22 @@ class HeatGameController extends ChangeNotifier {
   static const String playerDisplayName = 'Green Hornet';
 
   final Random _random;
+  TrackConfig _track;
   int _totalLaps;
   bool _includeStartingUpgrades;
   bool _includeBonusCards;
+  bool _enableWeatherAndPress;
   int _playerCount;
   int? _fixedStartPosition;
+  final List<HeatCard> _initialExtraDeckCards;
+  final int startingSponsorCount;
+  final bool doublePressSponsors;
+  final bool slowPressSponsors;
   int _playerStartPosition = 1;
+  TrackWeatherSetup _weatherSetup = TrackWeatherSetup.empty();
+  Set<int> _pressCornerIds = {};
+  List<HeatCard> _sponsorDeck = [];
+  bool _startedOnFloodedSpace = false;
 
   // État piste & voiture du joueur
   int _roundNumber = 1;
@@ -286,6 +308,9 @@ class HeatGameController extends ChangeNotifier {
   bool _boostUsed = false;
   bool _slipstreamUsed = false;
   int _cooldownsUsed = 0;
+  int _superCoolUsed = 0;
+  int _draftUsed = 0;
+  int _reduceStressUsed = 0;
   bool _cornersResolved = false;
   List<CornerCheckResult> _lastCornerResults = const [];
 
@@ -326,14 +351,38 @@ class HeatGameController extends ChangeNotifier {
   }
 
   // Getters publics
+  TrackConfig get track => _track;
   int get totalLaps => _totalLaps;
   bool get includeStartingUpgrades => _includeStartingUpgrades;
   bool get includeBonusCards => _includeBonusCards;
+  bool get enableWeatherAndPress => _enableWeatherAndPress;
+  TrackWeatherSetup get weatherSetup => _weatherSetup;
+  Set<int> get pressCornerIds => Set.unmodifiable(_pressCornerIds);
+  int get sponsorDeckCount => _sponsorDeck.length;
+  bool get isOnFloodedSpace => _track.isFloodedProgress(_carProgress);
+  bool get startedOnFloodedSpace => _startedOnFloodedSpace;
+  bool get isInTunnel => _track.isTunnelProgress(_carProgress);
+  bool get isCooldownForbidden =>
+      _enableWeatherAndPress &&
+      _weatherSetup.isCooldownForbiddenAtProgress(_track, _carProgress);
+  bool get isSlipstreamForbidden =>
+      _enableWeatherAndPress &&
+      _weatherSetup.isSlipstreamForbiddenAtProgress(_track, _carProgress);
+  bool get isFreeBoost =>
+      _enableWeatherAndPress &&
+      _weatherSetup.isFreeBoostAtProgress(_track, _carProgress);
+  List<HeatCard> get unusedSponsorCards => [
+        ..._hand.where((c) => c.isSponsor),
+        ..._drawPile.where((c) => c.isSponsor),
+        ..._discardPile.where((c) => c.isSponsor),
+        ..._playArea.where((c) => c.isSponsor),
+      ];
+
   int get playerCount => _playerCount;
   int? get fixedStartPosition => _fixedStartPosition;
   int get startPosition => _playerStartPosition;
   int get botCount => _bots.length;
-  int get finishProgress => _totalLaps * DeutschlandTrack.totalSpaces;
+  int get finishProgress => _totalLaps * _track.totalSpaces;
   int get finishLineDistance => max(0, _carProgress - finishProgress);
   int get roundNumber => _roundNumber;
   int get carProgress => _carProgress;
@@ -386,8 +435,8 @@ class HeatGameController extends ChangeNotifier {
   List<RacerTrackState> get opponentStates =>
       _bots.map((b) => b.toTrackState()).toList();
 
-  TrackSpace get currentSpace => DeutschlandTrack.spaceForProgress(_carProgress);
-  int get currentLap => DeutschlandTrack.lapForProgress(_carProgress);
+  TrackSpace get currentSpace => _track.spaceForProgress(_carProgress);
+  int get currentLap => _track.lapForProgress(_carProgress);
   bool get hasCrossedFinishLine => _carProgress >= finishProgress;
   int? get playerFinishRank => _playerFinishRank;
 
@@ -398,7 +447,7 @@ class HeatGameController extends ChangeNotifier {
       remainingCooldowns > 0 &&
       heatCardsInHandCount > 0;
 
-  NextCornerInfo get nextCornerInfo => DeutschlandTrack.nextCornerInfo(
+  NextCornerInfo get nextCornerInfo => _track.nextCornerInfo(
         progress: _carProgress,
         totalLaps: _totalLaps,
       );
@@ -471,18 +520,73 @@ class HeatGameController extends ChangeNotifier {
   }
 
   int get totalCooldownAvailable {
+    if (isCooldownForbidden) return 0;
     var base = 0;
     if (_gear == 1) base = 3;
     if (_gear == 2) base = 1;
     if (_adrenalineEnabled) base += 1;
-    return base;
+    base += _playArea.fold<int>(0, (s, c) => s + c.cooldownValue);
+    if (_enableWeatherAndPress) {
+      base += _weatherSetup.cooldownBonusAtProgress(_track, _carProgress);
+    }
+    return max(0, base);
   }
 
   int get remainingCooldowns =>
       max(0, totalCooldownAvailable - _cooldownsUsed);
 
+  int get superCoolAvailable =>
+      _playArea.fold<int>(0, (s, c) => s + c.superCoolValue);
+
+  int get remainingSuperCool => max(0, superCoolAvailable - _superCoolUsed);
+
+  bool get canUseSuperCool =>
+      _step == RoundStep.react &&
+      remainingSuperCool > 0 &&
+      _discardPile.any((c) => c.isHeat);
+
+  int get draftAvailable => _playArea.fold<int>(0, (s, c) => s + c.draftValue);
+
+  int get remainingDraft => max(0, draftAvailable - _draftUsed);
+
+  /// Retourne la case d'arrivée valide pour l'action Draft (cases libres jusqu'à
+  /// se placer juste derrière une autre voiture, ne compte pas comme vitesse).
+  int? get draftLandingProgress {
+    if (remainingDraft <= 0) return null;
+    final occupied = <int>{
+      for (final b in _bots)
+        if (b.progress > 0) b.progress,
+    };
+    for (var dist = 1; dist <= remainingDraft; dist++) {
+      final candidate = _carProgress + dist;
+      // Toutes les cases traversées et la case d'arrivée doivent être libres de voitures
+      if (occupied.contains(candidate)) break;
+      // La case juste devant doit contenir au moins une voiture
+      if (occupied.contains(candidate + 1)) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  int get reduceStressAvailable =>
+      _playArea.fold<int>(0, (s, c) => s + c.reduceStressValue);
+
+  int get remainingReduceStress =>
+      max(0, reduceStressAvailable - _reduceStressUsed);
+
+  bool get canReduceStress =>
+      _step == RoundStep.react &&
+      remainingReduceStress > 0 &&
+      _hand.any((c) => c.isStress);
+
+  bool get canUseDraft =>
+      _step == RoundStep.react &&
+      _pendingStepsToMove == 0 &&
+      draftLandingProgress != null;
+
   List<CrossedCornerEvent> get crossedCornersThisTurn =>
-      DeutschlandTrack.crossedCorners(
+      _track.crossedCorners(
         fromProgress: _roundStartProgress,
         toProgress: _carProgress,
         totalLaps: _totalLaps,
@@ -495,17 +599,19 @@ class HeatGameController extends ChangeNotifier {
 
   int shiftHeatCost(int targetGear) {
     final diff = (targetGear - _roundStartGear).abs();
-    if (diff <= 1) return 0;
-    if (diff == 2) return 1;
-    return 99;
+    if (diff > 2) return 99;
+    var cost = diff == 2 ? 1 : 0;
+    if (_startedOnFloodedSpace && targetGear < _roundStartGear) {
+      cost += 1;
+    }
+    return cost;
   }
 
   bool canSelectGear(int targetGear) {
     if (targetGear < 1 || targetGear > 4) return false;
     final diff = (targetGear - _roundStartGear).abs();
-    if (diff <= 1) return true;
-    if (diff == 2) return _engineHeat.isNotEmpty;
-    return false;
+    if (diff > 2) return false;
+    return _engineHeat.length >= shiftHeatCost(targetGear);
   }
 
   bool get hasRealSlipstreamTarget =>
@@ -515,12 +621,18 @@ class HeatGameController extends ChangeNotifier {
   int get bonusSlipstreamFromCards =>
       _playArea.fold(0, (sum, c) => sum + c.slipstreamBonus);
 
-  /// Distance totale d'aspiration (+2 de base + bonus éventuel des cartes jouées).
-  int get slipstreamDistance => 2 + bonusSlipstreamFromCards;
+  /// Distance totale d'aspiration (+2 de base + bonus cartes + bonus météo/secteur).
+  int get slipstreamDistance =>
+      2 +
+      bonusSlipstreamFromCards +
+      (_enableWeatherAndPress
+          ? _weatherSetup.slipstreamBonusAtProgress(_track, _carProgress)
+          : 0);
 
   bool get canUseSlipstream {
     if (_step != RoundStep.slipstream || _slipstreamUsed) return false;
     if (_pendingStepsToMove > 0) return false;
+    if (isSlipstreamForbidden) return false;
     if (!hasRealSlipstreamTarget) return false;
     if (_carProgress + slipstreamDistance >= finishProgress) return false;
     return true;
@@ -680,22 +792,35 @@ class HeatGameController extends ChangeNotifier {
   // ---------------------------------------------------------------------------
 
   void resetRace({
+    TrackConfig? track,
     int? totalLaps,
     bool? includeStartingUpgrades,
     bool? includeBonusCards,
+    bool? enableWeatherAndPress,
     int? playerCount,
     int? fixedStartPosition,
   }) {
     _botAnimTimer?.cancel();
+    if (track != null) _track = track;
     if (totalLaps != null) _totalLaps = totalLaps;
     if (includeStartingUpgrades != null) {
       _includeStartingUpgrades = includeStartingUpgrades;
     }
     if (includeBonusCards != null) _includeBonusCards = includeBonusCards;
+    if (enableWeatherAndPress != null) {
+      _enableWeatherAndPress = enableWeatherAndPress;
+    }
     if (playerCount != null) _playerCount = playerCount.clamp(1, 8);
     if (fixedStartPosition != null) {
       _fixedStartPosition = fixedStartPosition.clamp(1, _playerCount);
     }
+
+    _weatherSetup = _enableWeatherAndPress
+        ? TrackWeatherSetup.generate(_track, _random)
+        : TrackWeatherSetup.empty();
+    _pressCornerIds = _enableWeatherAndPress ? _track.pressCornerIds : {};
+    _sponsorDeck = createSponsorDeck()..shuffle(_random);
+    _startedOnFloodedSpace = false;
 
     _roundNumber = 1;
     _carProgress = 0;
@@ -727,6 +852,10 @@ class HeatGameController extends ChangeNotifier {
     _boostUsed = false;
     _slipstreamUsed = false;
     _cooldownsUsed = 0;
+    _superCoolUsed = 0;
+    _draftUsed = 0;
+    _reduceStressUsed = 0;
+    _startedOnFloodedSpace = _track.isFloodedProgress(_carProgress);
     _cornersResolved = false;
     _lastCornerResults = const [];
     _lastHeatNotice = null;
@@ -734,15 +863,48 @@ class HeatGameController extends ChangeNotifier {
     _selectedCardIds.clear();
     _adrenalineRacerIdsThisRound = {};
 
+    var stressDelta = 0;
+    var heatDelta = 0;
+    var shuffleHeatToDeck = 0;
+    var placeHeatToDiscard = 0;
+    if (_enableWeatherAndPress) {
+      switch (_weatherSetup.weather.carSetup) {
+        case WeatherCarSetupType.addStressToDeck:
+          stressDelta = 1;
+        case WeatherCarSetupType.removeStressFromDeck:
+          stressDelta = -1;
+        case WeatherCarSetupType.addHeatToEngine:
+          heatDelta = 1;
+        case WeatherCarSetupType.removeHeatFromEngine:
+          heatDelta = -1;
+        case WeatherCarSetupType.shuffleThreeHeatToDeck:
+          shuffleHeatToDeck = 3;
+        case WeatherCarSetupType.placeThreeHeatToDiscard:
+          placeHeatToDiscard = 3;
+      }
+    }
+
     _drawPile = createDeutschlandStarterDeck(
       includeStartingUpgrades: _includeStartingUpgrades,
       includeBonusCards: _includeBonusCards,
-    )..shuffle(_random);
-    _engineHeat = createDeutschlandEngineHeat();
+      stressCount: max(0, _track.stressCount + stressDelta),
+    );
+    _drawPile.addAll(_initialExtraDeckCards);
+    for (var i = 0; i < shuffleHeatToDeck; i++) {
+      _drawPile.add(HeatCard(id: 'w_heat_deck_$i', type: HeatCardType.heat));
+    }
+    _drawPile.shuffle(_random);
+
+    _engineHeat = createDeutschlandEngineHeat(
+      heatCount: max(0, _track.engineHeatCount + heatDelta),
+    );
     _stressReserve = createStressReserve();
     _hand = [];
     _playArea = [];
-    _discardPile = [];
+    _discardPile = [
+      for (var i = 0; i < placeHeatToDiscard; i++)
+        HeatCard(id: 'w_heat_disc_$i', type: HeatCardType.heat),
+    ];
     _eventLog.clear();
     _recapEntries.clear();
     _playerShiftHeatPaid = 0;
@@ -758,8 +920,14 @@ class HeatGameController extends ChangeNotifier {
       botCount: _playerCount - 1,
       random: _random,
       includeStartingUpgrades: _includeStartingUpgrades,
+      track: _track,
     );
 
+    for (var i = 0; i < startingSponsorCount; i++) {
+      if (_sponsorDeck.isNotEmpty) {
+        _hand.add(_sponsorDeck.removeAt(0));
+      }
+    }
     _drawUpToSeven();
     _assignStartingGrid();
 
@@ -770,7 +938,7 @@ class HeatGameController extends ChangeNotifier {
 
     _step = RoundStep.shiftGears;
     _log(
-      'Départ sur Deutschland ($_totalLaps tours • $_playerCount joueurs • '
+      'Départ sur ${_track.name} ($_totalLaps tours • $_playerCount joueurs • '
       '$modeLabel$bonusLabel) — $playerDisplayName part P$_playerStartPosition !',
     );
     _markRoundStartSnapshot();
@@ -939,7 +1107,10 @@ class HeatGameController extends ChangeNotifier {
     // 1. Les bots planifient simultanément leurs vraies cartes
     for (final bot in _bots) {
       if (!bot.finished) {
-        bot.planTurn(totalLaps: _totalLaps);
+        bot.planTurn(
+          totalLaps: _totalLaps,
+          weatherSetup: _enableWeatherAndPress ? _weatherSetup : null,
+        );
       }
     }
 
@@ -1028,6 +1199,7 @@ class HeatGameController extends ChangeNotifier {
       hasSlipstreamTarget: (p) => _hasSlipstreamTargetFor(bot.id, p),
       findOpenSpot: (botId, desired) =>
           _findOpenSpot(racerId: botId, desiredProgress: desired),
+      weatherSetup: _enableWeatherAndPress ? _weatherSetup : null,
     );
 
     _step = RoundStep.botTurn;
@@ -1047,7 +1219,7 @@ class HeatGameController extends ChangeNotifier {
         cards: outcome.revealedCards,
         speed: outcome.speed,
         spaceNumber:
-            DeutschlandTrack.spaceForProgress(outcome.finalProgress).spaceNumber,
+            _track.spaceForProgress(outcome.finalProgress).spaceNumber,
         engineHeatRemaining: outcome.engineHeatRemaining,
         heatSpent: outcome.totalHeatSpent,
         heatMissing: outcome.cornerHeatMissing,
@@ -1329,25 +1501,90 @@ class HeatGameController extends ChangeNotifier {
   }
 
   void activateBoost() {
-    if (_step != RoundStep.react || _boostUsed || _engineHeat.isEmpty) return;
+    if (_step != RoundStep.react || _boostUsed) return;
+    final free = isFreeBoost;
+    if (!free && _engineHeat.isEmpty) return;
     _pushUndoSnapshot();
     _boostUsed = true;
-    _payHeat(1, reason: 'Boost');
-    final card = _flipUntilBasicCard(reason: 'Boost (1 Heat)');
+    if (!free) {
+      _payHeat(1, reason: 'Boost');
+    }
+    final card = _flipUntilBasicCard(
+      reason: free ? 'Boost Contrôle Heat (0 Heat)' : 'Boost (1 Heat)',
+    );
     if (card != null) {
       _playArea.add(card);
       final add = card.speedValue ?? 0;
       _turnSpeed += add;
       _moveFloorProgress = _carProgress;
       _pendingStepsToMove += add;
-      _log('Étape 5 (Boost) : +$add cases et +$add Vitesse (total $_turnSpeed).');
+      _log(
+        free
+            ? 'Étape 5 (Boost Contrôle Heat) : 0 Heat, +$add cases et +$add Vitesse (total $_turnSpeed).'
+            : 'Étape 5 (Boost) : +$add cases et +$add Vitesse (total $_turnSpeed).',
+      );
     }
+    notifyListeners();
+  }
+
+  /// Symbole Réduire Stress # (Étape 5) : défausse jusqu'à # Stress de sa main.
+  void useReduceStress() {
+    if (!canReduceStress) return;
+    _pushUndoSnapshot();
+    final idx = _hand.indexWhere((c) => c.isStress);
+    if (idx == -1) return;
+    _discardPile.add(_hand.removeAt(idx));
+    _reduceStressUsed++;
+    _playerRoundDetails.add('🛡️ Réduire Stress : 1 Stress défaussé');
+    _log('Étape 5 (Réduire Stress) : 1 carte Stress défaussée de ta main.');
+    notifyListeners();
+  }
+
+  /// Symbole Super Cool # (Heavy Rain, Étape 5) : renvoie jusqu'à # Heat de la défausse vers le moteur.
+  void useSuperCool() {
+    if (!canUseSuperCool) return;
+    _pushUndoSnapshot();
+    final idx = _discardPile.lastIndexWhere((c) => c.isHeat);
+    if (idx == -1) return;
+    final heat = _discardPile.removeAt(idx);
+    _engineHeat.add(heat);
+    _superCoolUsed++;
+    _playerCooledThisRound++;
+    _playerRoundDetails.add('🟣 Super Cool : +1 Heat (Défausse → Moteur)');
+    _lastHeatNotice =
+        '🟣 Super Cool : 1 Heat renvoyée Défausse → Moteur (${_engineHeat.length} dans le moteur)';
+    _lastHeatNoticeIsCooldown = true;
+    _log('Étape 5 (Super Cool) : 1 Heat renvoyée de la défausse vers le moteur.');
+    notifyListeners();
+  }
+
+  /// Symbole Draft # (Tunnel Vision, Étape 5) : avance jusqu'à # cases libres derrière une voiture.
+  void useDraft() {
+    if (!canUseDraft) return;
+    final target = draftLandingProgress;
+    if (target == null) return;
+    _pushUndoSnapshot();
+    final dist = target - _carProgress;
+    _draftUsed = draftAvailable;
+    _moveFloorProgress = _carProgress;
+    _pendingStepsToMove += dist;
+    _playerRoundDetails.add('⬆️ Draft : +$dist case(s) (hors vitesse)');
+    _log('Étape 5 (Draft) : +$dist case(s) derrière le peloton (hors vitesse).');
     notifyListeners();
   }
 
   void proceedFromReact() {
     if (_step != RoundStep.react || _pendingStepsToMove > 0) return;
     _pushUndoSnapshot();
+    // Symbole Rafraîchir (Refresh) : remettre les cartes Refresh sur le haut de la pioche
+    final refreshed = _playArea.where((c) => c.hasRefresh).toList();
+    if (refreshed.isNotEmpty) {
+      _playArea.removeWhere((c) => c.hasRefresh);
+      _drawPile.addAll(refreshed);
+      _log(
+        'Étape 5 (Refresh) : ${refreshed.length} carte(s) replacée(s) sur la pioche.',
+      );
+    }
     _step = RoundStep.slipstream;
     notifyListeners();
   }
@@ -1399,9 +1636,19 @@ class HeatGameController extends ChangeNotifier {
       if (crossed.isEmpty) {
         _log('Étape 7 : Aucun virage franchi ce tour.');
       } else {
+        var spunOutThisCheck = false;
+        final cardLimitAdjust =
+            _playArea.fold<int>(0, (sum, c) => sum + c.speedLimitAdjust);
         for (final event in crossed) {
-          final limit = event.corner.speedLimit;
-          final excess = max(0, _turnSpeed - limit);
+          final baseLimit = _enableWeatherAndPress
+              ? _weatherSetup.effectiveSpeedLimit(event.corner)
+              : event.corner.speedLimit;
+          final limit = max(1, baseLimit + cardLimitAdjust);
+          final baseExcess = max(0, _turnSpeed - limit);
+          final overheat = (baseExcess > 0 && _enableWeatherAndPress)
+              ? _weatherSetup.overheatExtraHeat(event.corner)
+              : 0;
+          final excess = baseExcess + overheat;
 
           if (excess == 0) {
             results.add(
@@ -1430,6 +1677,7 @@ class HeatGameController extends ChangeNotifier {
               ),
             );
           } else {
+            spunOutThisCheck = true;
             final paid = _engineHeat.length;
             final missing = excess - paid;
             _playerHeatMissingThisRound = missing;
@@ -1475,6 +1723,29 @@ class HeatGameController extends ChangeNotifier {
             );
             break;
           }
+
+          // Presse : gain de carte(s) Sponsor si conditions remplies (sans tête-à-queue)
+          if (!spunOutThisCheck &&
+              _enableWeatherAndPress &&
+              _pressCornerIds.contains(event.corner.id) &&
+              _sponsorDeck.isNotEmpty) {
+            final earned = slowPressSponsors
+                ? _turnSpeed < limit
+                : (_slipstreamUsed || _turnSpeed >= limit + 2);
+            if (earned) {
+              final count = doublePressSponsors ? 2 : 1;
+              for (var k = 0; k < count && _sponsorDeck.isNotEmpty; k++) {
+                final sponsor = _sponsorDeck.removeAt(0);
+                _hand.add(sponsor);
+                _playerRoundDetails.add(
+                  '📰 Presse (${event.corner.name}) : +1 Sponsor (${sponsor.subtitle ?? sponsor.displayName})',
+                );
+                _log(
+                  '📰 Presse (${event.corner.name}) : tu gagnes la carte Sponsor "${sponsor.displayName}" !',
+                );
+              }
+            }
+          }
         }
       }
 
@@ -1496,7 +1767,9 @@ class HeatGameController extends ChangeNotifier {
   void confirmDiscard() {
     if (_step != RoundStep.discard) return;
     _pushUndoSnapshot();
-    if (_selectedCardIds.isNotEmpty) {
+    if (isInTunnel) {
+      _log('Étape 8 (Tunnel) : impossible de défausser des cartes de ta main.');
+    } else if (_selectedCardIds.isNotEmpty) {
       final toDiscard = _hand
           .where((c) => _selectedCardIds.contains(c.id) && c.canDiscard)
           .toList();
@@ -1541,8 +1814,20 @@ class HeatGameController extends ChangeNotifier {
     );
 
     if (_playArea.isNotEmpty) {
-      _discardPile.addAll(_playArea);
+      for (final card in _playArea) {
+        if (card.isSponsor) {
+          // Carte Sponsor à usage unique : retirée de la main/défausse et remise dans le paquet Sponsor
+          _sponsorDeck.add(card);
+        } else {
+          _discardPile.add(card);
+        }
+      }
       _playArea.clear();
+    }
+    for (var i = 0; i < startingSponsorCount; i++) {
+      if (_sponsorDeck.isNotEmpty) {
+        _hand.add(_sponsorDeck.removeAt(0));
+      }
     }
     _drawUpToSeven();
 
@@ -1583,6 +1868,10 @@ class HeatGameController extends ChangeNotifier {
     _boostUsed = false;
     _slipstreamUsed = false;
     _cooldownsUsed = 0;
+    _superCoolUsed = 0;
+    _draftUsed = 0;
+    _reduceStressUsed = 0;
+    _startedOnFloodedSpace = _track.isFloodedProgress(_carProgress);
     _cornersResolved = false;
     _lastCornerResults = const [];
     _selectedCardIds.clear();

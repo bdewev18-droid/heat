@@ -74,6 +74,7 @@ class OpponentsPanel extends StatelessWidget {
                       (bot) => SizedBox(
                         width: itemWidth,
                         child: _CompactBotCockpit(
+                          track: controller.track,
                           bot: bot,
                           totalLaps: controller.totalLaps,
                           isActive: activeDriverId == bot.id,
@@ -92,20 +93,21 @@ class OpponentsPanel extends StatelessWidget {
 
 class _CompactBotCockpit extends StatelessWidget {
   const _CompactBotCockpit({
+    required this.track,
     required this.bot,
     required this.totalLaps,
     required this.isActive,
   });
 
+  final TrackConfig track;
   final RacerTrackState bot;
   final int totalLaps;
   final bool isActive;
 
   @override
   Widget build(BuildContext context) {
-    final lap =
-        DeutschlandTrack.lapForProgress(bot.progress).clamp(1, totalLaps);
-    final spaceNum = DeutschlandTrack.spaceForProgress(bot.progress).spaceNumber;
+    final lap = track.lapForProgress(bot.progress).clamp(1, totalLaps);
+    final spaceNum = track.spaceForProgress(bot.progress).spaceNumber;
     final lowHeat = bot.engineHeatCount <= 1;
     final cardsFormula = bot.revealedCardsThisRound.isEmpty
         ? null

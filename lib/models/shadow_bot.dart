@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 
+import 'expansion_rules.dart';
 import 'heat_card.dart';
 import 'track_data.dart';
 
@@ -192,7 +193,9 @@ List<ShadowBot> createOpponentBots({
   required int botCount,
   required Random random,
   required bool includeStartingUpgrades,
+  TrackConfig? track,
 }) {
+  final activeTrack = track ?? TrackCatalog.deutschland;
   const profiles = <({String id, String name, Color color, double aggr})>[
     (id: 'bot_blue', name: 'Pilote Bleu', color: Color(0xFF1565C0), aggr: 0.65),
     (id: 'bot_red', name: 'Pilote Rouge', color: Color(0xFFD8231D), aggr: 0.40),
@@ -212,14 +215,15 @@ List<ShadowBot> createOpponentBots({
         color: profiles[i].color,
         aggressiveness: profiles[i].aggr,
         random: random,
+        track: activeTrack,
         includeStartingUpgrades: includeStartingUpgrades,
       ),
   ];
 }
 
 /// Pilote adverse contrôlé par le jeu : possède son propre paquet réel, son
-/// moteur (5 Heat), sa main secrète (7 cartes) et sa défausse, et respecte
-/// strictement toutes les règles (y compris 1 Heat pour ±2 vitesses, virages, etc.).
+/// moteur, sa main secrète (7 cartes) et sa défausse, et respecte strictement
+/// toutes les règles (y compris 1 Heat pour ±2 vitesses, virages, etc.).
 class ShadowBot {
   ShadowBot({
     required this.id,
@@ -227,8 +231,9 @@ class ShadowBot {
     required this.color,
     required this.aggressiveness,
     required this.random,
+    TrackConfig? track,
     bool includeStartingUpgrades = false,
-  }) {
+  }) : track = track ?? TrackCatalog.deutschland {
     reset(includeStartingUpgrades: includeStartingUpgrades);
   }
 
@@ -237,6 +242,7 @@ class ShadowBot {
   final Color color;
   final double aggressiveness;
   final Random random;
+  final TrackConfig track;
 
   int progress = 0;
   int lane = 0;
@@ -364,8 +370,9 @@ class ShadowBot {
 
     _drawPile = createDeutschlandStarterDeck(
       includeStartingUpgrades: includeStartingUpgrades,
+      stressCount: track.stressCount,
     )..shuffle(random);
-    _engineHeat = createDeutschlandEngineHeat();
+    _engineHeat = createDeutschlandEngineHeat(heatCount: track.engineHeatCount);
     _hand = [];
     _playArea = [];
     _discardPile = [];
@@ -386,7 +393,10 @@ class ShadowBot {
 
   /// Étapes 1 & 2 (simultanées avec le joueur).
   /// Paie réellement 1 Heat (Moteur → Défausse) en cas de changement ±2 vitesses !
-  void planTurn({required int totalLaps}) {
+  void planTurn({
+    required int totalLaps,
+    TrackWeatherSetup? weatherSetup,
+  }) {
     if (finished) return;
     _roundStartProgress = progress;
     _previousGear = _gear;
@@ -410,7 +420,7 @@ class ShadowBot {
 
     final playable = _hand.where((c) => c.canPlayNormally).toList();
     final heatInHand = _hand.where((c) => c.isHeat).length;
-    final nextCorner = DeutschlandTrack.nextCornerInfo(
+    final nextCorner = track.nextCornerInfo(
       progress: progress,
       totalLaps: totalLaps,
     );
@@ -442,12 +452,12 @@ class ShadowBot {
         final worstSpeed = fixedSum + stressCount * 4;
 
         final targetEst = progress + estSpeed.round();
-        final crossed = DeutschlandTrack.crossedCorners(
+        final crossed = track.crossedCorners(
           fromProgress: progress,
           toProgress: targetEst,
           totalLaps: totalLaps,
         );
-        final crossedWorst = DeutschlandTrack.crossedCorners(
+        final crossedWorst = track.crossedCorners(
           fromProgress: progress,
           toProgress: progress + worstSpeed,
           totalLaps: totalLaps,
@@ -455,7 +465,9 @@ class ShadowBot {
 
         var estHeatCost = 0;
         for (final c in crossed) {
-          estHeatCost += max(0, estSpeed.round() - c.corner.speedLimit);
+          final lim = weatherSetup?.effectiveSpeedLimit(c.corner) ??
+              c.corner.speedLimit;
+          estHeatCost += max(0, estSpeed.round() - lim);
         }
         var worstHeatCost = 0;
         for (final c in crossedWorst) {
@@ -528,11 +540,12 @@ class ShadowBot {
     required bool Function(int currentProgress) hasSlipstreamTarget,
     required ({int progress, int lane}) Function(String botId, int desired)
         findOpenSpot,
+    TrackWeatherSetup? weatherSetup,
   }) {
     final startProg = progress;
     final path = <int>[];
     final details = <String>[];
-    final finishProgress = totalLaps * DeutschlandTrack.totalSpaces;
+    final finishProgress = totalLaps * track.totalSpaces;
     final gearBeforeSpin = _gear;
 
     if (_shiftHeatPaidThisRound > 0) {
@@ -639,7 +652,7 @@ class ShadowBot {
     var usedAdrenalineSpeed = false;
     if (hasAdrenaline) {
       final nextProgress = simProgress + 1;
-      final testCorners = DeutschlandTrack.crossedCorners(
+      final testCorners = track.crossedCorners(
         fromProgress: _roundStartProgress,
         toProgress: nextProgress,
         totalLaps: totalLaps,
@@ -661,7 +674,7 @@ class ShadowBot {
 
     // Boost optionnel (1x/tour, paye 1 Heat) uniquement sur ligne droite dégagée
     var boostHeatPaid = 0;
-    final infoAfterMove = DeutschlandTrack.nextCornerInfo(
+    final infoAfterMove = track.nextCornerInfo(
       progress: simProgress,
       totalLaps: totalLaps,
     );
@@ -685,30 +698,50 @@ class ShadowBot {
       }
     }
 
-    // Étape 6 : Aspiration (+2 cases, ne compte pas pour la vitesse en virage)
+    // Étape 6 : Aspiration (+2 cases + bonus météo/secteur, ne compte pas pour la vitesse en virage)
     var usedSlipstream = false;
-    if (simProgress + 2 < finishProgress && hasSlipstreamTarget(simProgress)) {
-      final slipCorners = DeutschlandTrack.crossedCorners(
+    final slipForbidden =
+        weatherSetup?.isSlipstreamForbiddenAtProgress(track, simProgress) ??
+            false;
+    final slipDist =
+        2 + (weatherSetup?.slipstreamBonusAtProgress(track, simProgress) ?? 0);
+    if (!slipForbidden &&
+        simProgress + slipDist < finishProgress &&
+        hasSlipstreamTarget(simProgress)) {
+      final slipCorners = track.crossedCorners(
         fromProgress: _roundStartProgress,
-        toProgress: simProgress + 2,
+        toProgress: simProgress + slipDist,
         totalLaps: totalLaps,
       );
       final reqHeat = slipCorners.fold<int>(
         0,
-        (sum, e) => sum + max(0, speed - e.corner.speedLimit),
+        (sum, e) =>
+            sum +
+            max(
+              0,
+              speed -
+                  (weatherSetup?.effectiveSpeedLimit(e.corner) ??
+                      e.corner.speedLimit),
+            ),
       );
       if (reqHeat <= _engineHeat.length) {
-        final slipPos = findOpenSpot(id, simProgress + 2);
+        final slipPos = findOpenSpot(id, simProgress + slipDist);
         appendStepsTo(simProgress, slipPos.progress);
         simProgress = slipPos.progress;
         simLane = slipPos.lane;
         usedSlipstream = true;
-        details.add('⏩ Aspiration : +2 cases');
+        details.add('⏩ Aspiration : +$slipDist cases');
       }
     }
 
-    // Étape 7 : Vérifier les virages franchis
-    final crossed = DeutschlandTrack.crossedCorners(
+    // Étape 7 : Vérifier les virages franchis (avec Légendes agressives si chevron au départ)
+    final chevrons = track.aggressiveChevronsAtProgress(_roundStartProgress);
+    if (chevrons > 0) {
+      details.add(
+        '⚡ Légende agressive ($chevrons chevron) : peut franchir ${1 + chevrons} virages ce tour',
+      );
+    }
+    final crossed = track.crossedCorners(
       fromProgress: _roundStartProgress,
       toProgress: simProgress,
       totalLaps: totalLaps,
@@ -718,10 +751,16 @@ class ShadowBot {
     var stressTaken = 0;
     TrackCorner? spinOutCorner;
     for (final event in crossed) {
-      final excess = max(0, speed - event.corner.speedLimit);
+      final limit = weatherSetup?.effectiveSpeedLimit(event.corner) ??
+          event.corner.speedLimit;
+      final baseExcess = max(0, speed - limit);
+      final overheat = baseExcess > 0
+          ? (weatherSetup?.overheatExtraHeat(event.corner) ?? 0)
+          : 0;
+      final excess = baseExcess + overheat;
       if (excess == 0) {
         details.add(
-          '✓ ${event.corner.name} (lim. ${event.corner.speedLimit}) franchi à $speed → OK',
+          '✓ ${event.corner.name} (lim. $limit) franchi à $speed → OK',
         );
         continue;
       }
@@ -729,7 +768,7 @@ class ShadowBot {
         _payHeat(excess);
         cornerHeatPaid += excess;
         details.add(
-          '🔥 ${event.corner.name} (lim. ${event.corner.speedLimit}, vit. $speed) : $excess Heat payé(s)',
+          '🔥 ${event.corner.name} (lim. $limit, vit. $speed) : $excess Heat payé(s)',
         );
       } else {
         final paid = _engineHeat.length;
@@ -759,7 +798,7 @@ class ShadowBot {
     }
 
     // Étape 8 : Défausse (jamais Stress ni Heat)
-    final upcoming = DeutschlandTrack.nextCornerInfo(
+    final upcoming = track.nextCornerInfo(
       progress: simProgress,
       totalLaps: totalLaps,
     );
@@ -796,7 +835,7 @@ class ShadowBot {
     _lastCooledHeat = cooled;
     _lastSpunOut = spinOutCorner != null;
 
-    final spaceNum = DeutschlandTrack.spaceForProgress(simProgress).spaceNumber;
+    final spaceNum = track.spaceForProgress(simProgress).spaceNumber;
     final cardsLabel = revealed.map((c) => c.shortLabel).join('+');
     final heatSummary = cornerHeatMissing > 0
         ? 'manquait $cornerHeatMissing🔥 → Tête-à-queue'

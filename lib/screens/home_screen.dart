@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/game_state.dart';
@@ -7,6 +9,7 @@ import '../services/app_update_service.dart';
 import '../services/race_history_service.dart';
 import '../theme/heat_theme.dart';
 import '../widgets/heat_card_widget.dart';
+import 'championship_screen.dart';
 import 'game_screen.dart';
 import 'history_screen.dart';
 
@@ -24,10 +27,14 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   bool _showTrackSelection = false;
-  int _selectedLaps = DeutschlandTrack.defaultLaps;
+  bool _randomTrack = false;
+  TrackConfig _selectedTrack = TrackCatalog.deutschland;
+  int _selectedLaps = TrackCatalog.deutschland.defaultLaps;
+  bool _customLaps = false;
   int _playerCount = 3;
   bool _includeStartingUpgrades = false;
   bool _includeBonusCards = false;
+  bool _enableWeatherAndPress = true;
 
   // Position sur la grille : Aléatoire ou Fixe (1.._playerCount)
   bool _randomStartPosition = true;
@@ -63,18 +70,27 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  void _startDeutschlandRace() {
+  void _startRace() {
     final effectiveFixed = _randomStartPosition
         ? null
         : _fixedStartPosition.clamp(1, _playerCount);
+
+    final chosenTrack = _randomTrack
+        ? TrackCatalog.all[Random().nextInt(TrackCatalog.all.length)]
+        : _selectedTrack;
+    final effectiveLaps = _randomTrack && !_customLaps
+        ? chosenTrack.defaultLaps
+        : _selectedLaps;
 
     Navigator.of(context)
         .push(
           MaterialPageRoute(
             builder: (_) => GameScreen(
-              totalLaps: _selectedLaps,
+              track: chosenTrack,
+              totalLaps: effectiveLaps,
               includeStartingUpgrades: _includeStartingUpgrades,
               includeBonusCards: _includeBonusCards,
+              enableWeatherAndPress: _enableWeatherAndPress,
               playerCount: _playerCount,
               fixedStartPosition: effectiveFixed,
             ),
@@ -316,6 +332,39 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             SizedBox(
               height: 54,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.of(context)
+                      .push(
+                        MaterialPageRoute(
+                          builder: (_) => const ChampionshipScreen(),
+                        ),
+                      )
+                      .then((_) => _loadHistorySummary());
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: HeatColors.navyHeader,
+                  foregroundColor: Colors.white,
+                  elevation: 4,
+                  side: const BorderSide(color: HeatColors.heatGold, width: 1.8),
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                icon: const Icon(Icons.military_tech, color: HeatColors.heatGold),
+                label: const Text(
+                  'CHAMPIONNAT',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1.3,
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(
+              height: 54,
               child: OutlinedButton.icon(
                 onPressed: _openHistory,
                 style: OutlinedButton.styleFrom(
@@ -431,6 +480,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildTrackSelectionView() {
     final clampedFixed = _fixedStartPosition.clamp(1, _playerCount);
+    final track = _selectedTrack;
 
     return Column(
       key: const ValueKey('tracks'),
@@ -453,7 +503,78 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
+
+        // Sélecteur de circuit (10 circuits + mode Aléatoire)
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: HeatColors.paperCard,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: HeatColors.paperBorder, width: 1.5),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Circuit (10 circuits officiels ou aléatoire) :',
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: HeatColors.navyHeader,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  ChoiceChip(
+                    avatar: Icon(
+                      Icons.shuffle,
+                      size: 16,
+                      color: _randomTrack ? Colors.white : HeatColors.navyHeader,
+                    ),
+                    label: const Text('Aléatoire'),
+                    selected: _randomTrack,
+                    selectedColor: HeatColors.navyHeader,
+                    labelStyle: TextStyle(
+                      color: _randomTrack ? Colors.white : HeatColors.inkDark,
+                      fontWeight: FontWeight.w900,
+                    ),
+                    onSelected: (_) {
+                      setState(() {
+                        _randomTrack = true;
+                        _customLaps = false;
+                      });
+                    },
+                  ),
+                  for (final candidate in TrackCatalog.all)
+                    ChoiceChip(
+                      label: Text(candidate.name),
+                      selected: !_randomTrack && _selectedTrack.id == candidate.id,
+                      selectedColor: HeatColors.heatRed,
+                      labelStyle: TextStyle(
+                        color: !_randomTrack && _selectedTrack.id == candidate.id
+                            ? Colors.white
+                            : HeatColors.inkDark,
+                        fontWeight: FontWeight.w800,
+                      ),
+                      onSelected: (_) {
+                        setState(() {
+                          _randomTrack = false;
+                          _selectedTrack = candidate;
+                          _selectedLaps = candidate.defaultLaps;
+                          _customLaps = false;
+                        });
+                      },
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
         Container(
           decoration: BoxDecoration(
             color: HeatColors.paperCard,
@@ -471,44 +592,83 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Stack(
-                children: [
-                  AspectRatio(
-                    aspectRatio: DeutschlandTrack.imageAspectRatio,
-                    child: Image.asset(
-                      'assets/images/deutschland.jpg',
-                      fit: BoxFit.cover,
+              if (_randomTrack)
+                Container(
+                  height: 150,
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [HeatColors.navyHeader, HeatColors.heatRed],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
                     ),
                   ),
-                  Positioned(
-                    top: 12,
-                    left: 12,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: HeatColors.navyHeader.withValues(alpha: 0.92),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: HeatColors.heatGold,
-                          width: 1.5,
-                        ),
-                      ),
-                      child: const Text(
-                        'ALLEMAGNE — DEUTSCHLAND',
+                  padding: const EdgeInsets.all(16),
+                  child: const Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.shuffle, color: HeatColors.heatGold, size: 42),
+                      SizedBox(height: 8),
+                      Text(
+                        'CIRCUIT ALÉATOIRE',
                         style: TextStyle(
                           color: HeatColors.heatGold,
                           fontWeight: FontWeight.w900,
-                          fontSize: 13,
-                          letterSpacing: 1.1,
+                          fontSize: 18,
+                          letterSpacing: 1.4,
+                        ),
+                      ),
+                      SizedBox(height: 4),
+                      Text(
+                        'Tirage au sort parmi les 10 circuits au lancement',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                Stack(
+                  children: [
+                    AspectRatio(
+                      aspectRatio: track.imageAspectRatio,
+                      child: Image.asset(
+                        track.assetPath,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                    Positioned(
+                      top: 12,
+                      left: 12,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: HeatColors.navyHeader.withValues(alpha: 0.92),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: HeatColors.heatGold,
+                            width: 1.5,
+                          ),
+                        ),
+                        child: Text(
+                          '${track.countryLabel.toUpperCase()} — ${track.name.toUpperCase()}',
+                          style: const TextStyle(
+                            color: HeatColors.heatGold,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 13,
+                            letterSpacing: 1.1,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -518,12 +678,23 @@ class _HomeScreenState extends State<HomeScreen> {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        const _TrackStatChip(label: '62 cases'),
-                        const _TrackStatChip(
-                          label: '6 virages (5 • 2 • 2 • 6 • 4 • 4)',
-                        ),
-                        const _TrackStatChip(label: '5 Heat moteur'),
-                        const _TrackStatChip(label: '3 Stress départ'),
+                        if (_randomTrack) ...[
+                          const _TrackStatChip(label: '10 circuits disponibles'),
+                          const _TrackStatChip(label: '54 à 109 cases'),
+                          const _TrackStatChip(label: '1 à 3 tours officiels'),
+                        ] else ...[
+                          _TrackStatChip(label: '${track.totalSpaces} cases'),
+                          _TrackStatChip(
+                            label:
+                                '${track.corners.length} virages (${track.cornersSummary})',
+                          ),
+                          _TrackStatChip(
+                            label: '${track.engineHeatCount} Heat moteur',
+                          ),
+                          _TrackStatChip(
+                            label: '${track.stressCount} Stress départ',
+                          ),
+                        ],
                         if (_includeBonusCards)
                           const _TrackStatChip(label: 'Carte Bonus Blanche activée'),
                       ],
@@ -665,30 +836,41 @@ class _HomeScreenState extends State<HomeScreen> {
                             color: HeatColors.navyHeader,
                           ),
                         ),
-                        ChoiceChip(
-                          label: const Text('1 tour (Découverte)'),
-                          selected: _selectedLaps == 1,
-                          selectedColor: HeatColors.heatRed,
-                          labelStyle: TextStyle(
-                            color: _selectedLaps == 1
-                                ? Colors.white
-                                : HeatColors.inkDark,
-                            fontWeight: FontWeight.w700,
+                        if (_randomTrack)
+                          ChoiceChip(
+                            label: const Text('Officiel du circuit'),
+                            selected: !_customLaps,
+                            selectedColor: HeatColors.navyHeader,
+                            labelStyle: TextStyle(
+                              color: !_customLaps
+                                  ? Colors.white
+                                  : HeatColors.inkDark,
+                              fontWeight: FontWeight.w700,
+                            ),
+                            onSelected: (_) => setState(() => _customLaps = false),
                           ),
-                          onSelected: (_) => setState(() => _selectedLaps = 1),
-                        ),
-                        ChoiceChip(
-                          label: const Text('2 tours (Officiel)'),
-                          selected: _selectedLaps == 2,
-                          selectedColor: HeatColors.heatRed,
-                          labelStyle: TextStyle(
-                            color: _selectedLaps == 2
-                                ? Colors.white
-                                : HeatColors.inkDark,
-                            fontWeight: FontWeight.w700,
+                        for (final laps in const [1, 2, 3])
+                          ChoiceChip(
+                            label: Text(
+                              !_randomTrack && track.defaultLaps == laps
+                                  ? '$laps tour${laps > 1 ? "s" : ""} (Officiel)'
+                                  : '$laps tour${laps > 1 ? "s" : ""}',
+                            ),
+                            selected: (_randomTrack ? _customLaps : true) &&
+                                _selectedLaps == laps,
+                            selectedColor: HeatColors.heatRed,
+                            labelStyle: TextStyle(
+                              color: ((_randomTrack ? _customLaps : true) &&
+                                      _selectedLaps == laps)
+                                  ? Colors.white
+                                  : HeatColors.inkDark,
+                              fontWeight: FontWeight.w700,
+                            ),
+                            onSelected: (_) => setState(() {
+                              _selectedLaps = laps;
+                              _customLaps = true;
+                            }),
                           ),
-                          onSelected: (_) => setState(() => _selectedLaps = 2),
-                        ),
                       ],
                     ),
                     const SizedBox(height: 12),
@@ -732,12 +914,51 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                     ),
+                    const SizedBox(height: 10),
+                    Material(
+                      color: HeatColors.paperCream,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: const BorderSide(color: HeatColors.paperBorder),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 4,
+                        ),
+                        child: SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          activeThumbColor: HeatColors.cooldownBlue,
+                          title: const Text(
+                            'Module Météo, État de piste, Presse & Extensions',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: HeatColors.navyHeader,
+                            ),
+                          ),
+                          subtitle: Text(
+                            _enableWeatherAndPress
+                                ? 'Activé : Météo, jetons virages/chicanes, Presse & cartes Sponsor, Inondations, Tunnels'
+                                : 'Désactivé : règles de base uniquement (sans Météo ni Presse)',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: HeatColors.inkMuted,
+                            ),
+                          ),
+                          value: _enableWeatherAndPress,
+                          onChanged: (v) =>
+                              setState(() => _enableWeatherAndPress = v),
+                        ),
+                      ),
+                    ),
                     const SizedBox(height: 16),
 
                     SizedBox(
                       height: 50,
                       child: ElevatedButton.icon(
-                        onPressed: _startDeutschlandRace,
+                        onPressed: _startRace,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: HeatColors.heatRed,
                           side: const BorderSide(

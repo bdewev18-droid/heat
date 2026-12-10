@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/game_state.dart';
+import '../models/heat_card.dart';
 import '../models/track_data.dart';
 import '../services/race_history_service.dart';
 import '../theme/heat_theme.dart';
@@ -15,21 +16,45 @@ import '../widgets/turn_stepper.dart';
 /// - Zoom & déplacement fluide de la carte sans conflit de scroll
 /// - Repères calculés entre la voiture et le prochain virage
 /// - Moteur de règles officiel 9 étapes
+class ChampionshipRaceResult {
+  const ChampionshipRaceResult({
+    required this.orderedRacerIds,
+    required this.unusedSponsorCards,
+  });
+
+  final List<String> orderedRacerIds;
+  final List<HeatCard> unusedSponsorCards;
+}
+
 class GameScreen extends StatefulWidget {
   const GameScreen({
     super.key,
-    this.totalLaps = DeutschlandTrack.defaultLaps,
+    this.track,
+    this.totalLaps,
     this.includeStartingUpgrades = false,
     this.includeBonusCards = false,
+    this.enableWeatherAndPress = true,
     this.playerCount = 3,
     this.fixedStartPosition,
+    this.initialExtraDeckCards = const [],
+    this.startingSponsorCount = 0,
+    this.doublePressSponsors = false,
+    this.slowPressSponsors = false,
+    this.isChampionshipRace = false,
   });
 
-  final int totalLaps;
+  final TrackConfig? track;
+  final int? totalLaps;
   final bool includeStartingUpgrades;
   final bool includeBonusCards;
+  final bool enableWeatherAndPress;
   final int playerCount;
   final int? fixedStartPosition;
+  final List<HeatCard> initialExtraDeckCards;
+  final int startingSponsorCount;
+  final bool doublePressSponsors;
+  final bool slowPressSponsors;
+  final bool isChampionshipRace;
 
   @override
   State<GameScreen> createState() => _GameScreenState();
@@ -45,11 +70,17 @@ class _GameScreenState extends State<GameScreen> {
   void initState() {
     super.initState();
     _controller = HeatGameController(
+      track: widget.track,
       totalLaps: widget.totalLaps,
       includeStartingUpgrades: widget.includeStartingUpgrades,
       includeBonusCards: widget.includeBonusCards,
+      enableWeatherAndPress: widget.enableWeatherAndPress,
       playerCount: widget.playerCount,
       fixedStartPosition: widget.fixedStartPosition,
+      initialExtraDeckCards: widget.initialExtraDeckCards,
+      startingSponsorCount: widget.startingSponsorCount,
+      doublePressSponsors: widget.doublePressSponsors,
+      slowPressSponsors: widget.slowPressSponsors,
     );
     _controller.addListener(_onControllerChanged);
   }
@@ -62,7 +93,7 @@ class _GameScreenState extends State<GameScreen> {
         RaceResultRecord(
           id: now.microsecondsSinceEpoch.toString(),
           playedAtIso: now.toIso8601String(),
-          trackName: DeutschlandTrack.name,
+          trackName: _controller.track.name,
           playerName: HeatGameController.playerDisplayName,
           playerCount: _controller.playerCount,
           totalLaps: _controller.totalLaps,
@@ -164,15 +195,15 @@ class _GameScreenState extends State<GameScreen> {
             autofocus: true,
             child: Scaffold(
               appBar: AppBar(
-                title: const Row(
+                title: Row(
                   children: [
-                    Icon(Icons.flag, color: HeatColors.heatGold, size: 22),
-                    SizedBox(width: 8),
+                    const Icon(Icons.flag, color: HeatColors.heatGold, size: 22),
+                    const SizedBox(width: 8),
                     Flexible(
                       child: Text(
-                        'HEAT — Deutschland',
+                        'HEAT — ${_controller.track.name}',
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontWeight: FontWeight.w900,
                           fontStyle: FontStyle.italic,
                           letterSpacing: 0.8,
@@ -230,12 +261,17 @@ class _GameScreenState extends State<GameScreen> {
                       : null;
 
                   final board = TrackBoard(
+                    track: _controller.track,
                     racers: _controller.standings,
                     playerProgress: _controller.carProgress,
                     nextCornerInfo: _controller.nextCornerInfo,
                     pendingStepsToMove: _controller.pendingStepsToMove,
                     showSpaceMarkers: _showSpaceMarkers,
                     activeRacerId: activeDriverId,
+                    weatherSetup: _controller.enableWeatherAndPress
+                        ? _controller.weatherSetup
+                        : null,
+                    pressCornerIds: _controller.pressCornerIds,
                     onStepForwardTapped: _controller.stepCarForward,
                     onBoardTouchChanged: (touching) {
                       if (_isTouchingBoard != touching) {
@@ -347,8 +383,31 @@ class _GameScreenState extends State<GameScreen> {
                     label: 'CASE',
                     value: _controller.carProgress <= 0
                         ? 'Grille'
-                        : '${space.spaceNumber}/62',
+                        : '${space.spaceNumber}/${_controller.track.totalSpaces}',
                   ),
+                  if (_controller.enableWeatherAndPress)
+                    _TelemetryBadge(
+                      label: 'MÉTÉO',
+                      value: _controller.weatherSetup.weather.shortLabel,
+                    ),
+                  if (widget.isChampionshipRace &&
+                      _controller.step == RoundStep.finished)
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).pop(
+                          ChampionshipRaceResult(
+                            orderedRacerIds:
+                                _controller.standings.map((r) => r.id).toList(),
+                            unusedSponsorCards: _controller.unusedSponsorCards,
+                          ),
+                        );
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: HeatColors.trackGreen,
+                      ),
+                      icon: const Icon(Icons.emoji_events, size: 18),
+                      label: const Text('SUITE DU CHAMPIONNAT'),
+                    ),
                   _TelemetryBadge(
                     label: 'VITESSE',
                     value: '${_controller.turnSpeed}',
@@ -389,7 +448,7 @@ class _GameScreenState extends State<GameScreen> {
             children: standings.asMap().entries.map((entry) {
               final rank = entry.key + 1;
               final racer = entry.value;
-              final rLap = DeutschlandTrack.lapForProgress(racer.progress)
+              final rLap = _controller.track.lapForProgress(racer.progress)
                   .clamp(1, _controller.totalLaps);
               return Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),

@@ -73,11 +73,131 @@ class HeatCardWidget extends StatelessWidget {
         return _buildSpeedOverlay(isBasic: false);
       case HeatCardType.bonus:
         return _buildBonusOverlay();
+      case HeatCardType.sponsor:
+        return _buildSponsorOverlay();
       case HeatCardType.stress:
         return _buildStressOverlay();
       case HeatCardType.heat:
         return _buildHeatOverlay();
     }
+  }
+
+  Widget _buildSponsorOverlay() {
+    final value = '${card.speedValue ?? 0}';
+    final compact = width < 64;
+
+    return Stack(
+      children: [
+        Positioned(
+          top: 3,
+          left: 4,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: Colors.black, width: 1.3),
+            ),
+            child: Text(
+              value,
+              style: TextStyle(
+                color: Colors.black,
+                fontSize: compact ? 12 : 15,
+                fontWeight: FontWeight.w900,
+                height: 1.05,
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          top: 4,
+          right: 4,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+            decoration: BoxDecoration(
+              color: HeatColors.heatGold,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              'SPONSOR',
+              style: TextStyle(
+                color: HeatColors.navyHeader,
+                fontSize: compact ? 6.5 : 7.5,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
+        ),
+        Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 12),
+                if (card.subtitle != null)
+                  Text(
+                    card.subtitle!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: HeatColors.navyHeader,
+                      fontSize: compact ? 6.5 : 8,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                if (card.superCoolValue > 0)
+                  Text(
+                    '🟣 SC ${card.superCoolValue}',
+                    style: TextStyle(
+                      color: const Color(0xFF6A1B9A),
+                      fontSize: compact ? 7.5 : 9,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                if (card.draftValue > 0)
+                  Text(
+                    '⬆️ DRAFT ${card.draftValue}',
+                    style: TextStyle(
+                      color: const Color(0xFF1565C0),
+                      fontSize: compact ? 7.5 : 9,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                if (card.cooldownValue > 0)
+                  Text(
+                    '❄️ +${card.cooldownValue}',
+                    style: TextStyle(
+                      color: HeatColors.cooldownBlue,
+                      fontSize: compact ? 7.5 : 9,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                if (card.slipstreamBonus > 0)
+                  Text(
+                    '+${card.slipstreamBonus} ASP',
+                    style: TextStyle(
+                      color: const Color(0xFF1B5E20),
+                      fontSize: compact ? 7.5 : 9,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                if (card.boostCount > 0)
+                  Text(
+                    '⚡ BOOST',
+                    style: TextStyle(
+                      color: HeatColors.heatRed,
+                      fontSize: compact ? 7.5 : 9,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _buildBonusOverlay() {
@@ -630,6 +750,8 @@ class _HeatCardArtPainter extends CustomPainter {
       _paintStressBackground(canvas, w, h);
     } else if (card.isBonus) {
       _paintWhiteBonusBackground(canvas, w, h);
+    } else if (card.isSponsor) {
+      _paintSponsorBackground(canvas, w, h);
     } else {
       _paintSpeedBackground(canvas, w, h, card.speedValue ?? 1);
     }
@@ -638,6 +760,26 @@ class _HeatCardArtPainter extends CustomPainter {
     if (card.isStartingUpgrade) {
       _paintUpgradeChevrons(canvas, w, h);
     }
+  }
+
+  void _paintSponsorBackground(Canvas canvas, double w, double h) {
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, w, h),
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFFFFF8E1),
+            Color(0xFFFFECB3),
+            Color(0xFFFFE082),
+          ],
+        ).createShader(Rect.fromLTWH(0, 0, w, h)),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, w, h * 0.24),
+      Paint()..color = const Color(0xFF1B5E20),
+    );
   }
 
   void _paintWhiteBonusBackground(Canvas canvas, double w, double h) {

@@ -582,7 +582,7 @@ class TurnStepperPanel extends StatelessWidget {
               final gCost = controller.shiftHeatCost(g);
               return ChoiceChip(
                 label: Text(
-                  gCost == 1 ? 'V$g (🔥 -1 Heat)' : 'Vitesse $g',
+                  gCost > 0 ? 'V$g (🔥 -$gCost Heat)' : 'Vitesse $g',
                   style: TextStyle(
                     fontWeight: FontWeight.w800,
                     color: selected
@@ -602,10 +602,22 @@ class TurnStepperPanel extends StatelessWidget {
               icon: const Icon(Icons.check, size: 18),
               label: Text(
                 cost > 0
-                    ? 'Valider V$target (🔥 1 Heat Moteur → Défausse)'
+                    ? 'Valider V$target (🔥 $cost Heat Moteur → Défausse)'
                     : 'Valider Vitesse $target',
               ),
             ),
+            if (controller.startedOnFloodedSpace)
+              const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text(
+                  '💧 Case inondée : rétrograder coûte +1 Heat supplémentaire.',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: HeatColors.cooldownBlue,
+                  ),
+                ),
+              ),
           ],
         ),
       ],
@@ -808,9 +820,11 @@ class TurnStepperPanel extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(
-              cooldowns > 0
-                  ? 'Refroidissement disponible ($cooldowns), mais aucune carte Heat dans ta main.'
-                  : 'Refroidissement : 0 disponible en Vitesse ${controller.gear}.',
+              controller.isCooldownForbidden
+                  ? '🚫 Refroidissement interdit avant ce virage (État de la piste).'
+                  : cooldowns > 0
+                      ? 'Refroidissement disponible ($cooldowns), mais aucune carte Heat dans ta main.'
+                      : 'Refroidissement : 0 disponible en Vitesse ${controller.gear}.',
               style: const TextStyle(fontSize: 12, color: HeatColors.inkMuted),
             ),
           ),
@@ -819,9 +833,54 @@ class TurnStepperPanel extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: [
+            if (controller.superCoolAvailable > 0)
+              ElevatedButton.icon(
+                onPressed: controller.canUseSuperCool
+                    ? controller.useSuperCool
+                    : null,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF6A1B9A),
+                ),
+                icon: const Icon(Icons.ac_unit, size: 18),
+                label: Text(
+                  controller.remainingSuperCool > 0
+                      ? 'Super Cool (Défausse → Moteur : ${controller.remainingSuperCool})'
+                      : 'Super Cool épuisé',
+                ),
+              ),
+            if (controller.draftAvailable > 0)
+              ElevatedButton.icon(
+                onPressed:
+                    controller.canUseDraft ? controller.useDraft : null,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: HeatColors.cooldownBlue,
+                ),
+                icon: const Icon(Icons.arrow_upward, size: 18),
+                label: Text(
+                  controller.canUseDraft
+                      ? 'Draft (+${controller.draftLandingProgress! - controller.carProgress} cases)'
+                      : 'Draft (${controller.remainingDraft} restant)',
+                ),
+              ),
+            if (controller.reduceStressAvailable > 0)
+              ElevatedButton.icon(
+                onPressed: controller.canReduceStress
+                    ? controller.useReduceStress
+                    : null,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: HeatColors.trackGreen,
+                ),
+                icon: const Icon(Icons.shield_outlined, size: 18),
+                label: Text(
+                  controller.remainingReduceStress > 0
+                      ? 'Réduire Stress (${controller.remainingReduceStress})'
+                      : 'Stress réduit',
+                ),
+              ),
             ElevatedButton.icon(
               onPressed: (!controller.boostUsed &&
-                      controller.engineHeat.isNotEmpty &&
+                      (controller.isFreeBoost ||
+                          controller.engineHeat.isNotEmpty) &&
                       pending == 0)
                   ? controller.activateBoost
                   : null,
@@ -832,7 +891,9 @@ class TurnStepperPanel extends StatelessWidget {
               label: Text(
                 controller.boostUsed
                     ? 'Boost utilisé'
-                    : 'Boost (🔥 1 Heat Moteur → Défausse)',
+                    : controller.isFreeBoost
+                        ? 'Boost GRATUIT (Contrôle Heat 0🔥)'
+                        : 'Boost (🔥 1 Heat Moteur → Défausse)',
               ),
             ),
             if (controller.adrenalineEnabled)
@@ -897,8 +958,10 @@ class TurnStepperPanel extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          hasTarget
-              ? bonus > 0
+          controller.isSlipstreamForbidden
+              ? '🚫 Aspiration interdite depuis ce secteur (effet Météo).'
+              : hasTarget
+                  ? bonus > 0
                   ? 'Un pilote adverse est juste à côté ou 1 case devant toi ! '
                       'Grâce à ta Carte Bonus, tu peux avancer de +$dist cases (+2 base & +$bonus Bonus) sans augmenter ta vitesse !'
                   : 'Un pilote adverse est juste à côté ou 1 case devant toi ! '
@@ -1073,6 +1136,7 @@ class TurnStepperPanel extends StatelessWidget {
 
   Widget _buildDiscardStep() {
     final selected = controller.selectedCardIds.length;
+    final inTunnel = controller.isInTunnel;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1085,19 +1149,27 @@ class TurnStepperPanel extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        const Text(
-          'Clique sur les cartes Basic que tu veux défausser avant de repiocher. '
-          'Les cartes Stress et Heat sont verrouillées (🔒 non défaussables).',
-          style: TextStyle(fontSize: 12.5, color: HeatColors.inkMuted),
+        Text(
+          inTunnel
+              ? '🚇 Tunnel : impossible de défausser des cartes de ta main tant que tu es sous le tunnel.'
+              : 'Clique sur les cartes que tu veux défausser avant de repiocher. '
+                  'Les cartes Stress et Heat sont verrouillées (🔒 non défaussables).',
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: inTunnel ? FontWeight.w800 : FontWeight.normal,
+            color: inTunnel ? HeatColors.heatRed : HeatColors.inkMuted,
+          ),
         ),
         const SizedBox(height: 8),
         ElevatedButton.icon(
           onPressed: controller.confirmDiscard,
           icon: const Icon(Icons.delete_sweep, size: 18),
           label: Text(
-            selected > 0
-                ? 'Défausser $selected carte(s) → Étape 9'
-                : 'Garder ma main → Étape 9',
+            inTunnel
+                ? 'Continuer (Tunnel) → Étape 9'
+                : (selected > 0
+                    ? 'Défausser $selected carte(s) → Étape 9'
+                    : 'Garder ma main → Étape 9'),
           ),
         ),
       ],

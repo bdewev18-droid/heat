@@ -1,6 +1,6 @@
 {
-  "version": "1.7.0",
-  "buildNumber": 8,
+  "version": "1.8.0",
+  "buildNumber": 9,
   "apkUrl": "https://github.com/bdewev18-droid/heat/releases/latest/download/app-release.apk",
-  "releaseNotes": "v1.7.0 (Build 8) : Green Hornet (voiture verte), position de départ fixe ou aléatoire sur l'écran circuit (suppression du jet de dés en jeu), Historique & Records locaux sur la HP, et Carte Bonus Blanche (vitesse 1, -1 Heat, +3 Aspiration)."
+  "releaseNotes": "v1.8.0 (Build 9) : Ajout des 10 circuits officiels (Deutschland, USA, France, Great Britain, Italia, México, Japan, Nederland, South Africa, España) et du mode Circuit aléatoire."
 }

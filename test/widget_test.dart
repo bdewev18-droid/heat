@@ -2,8 +2,11 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:heat/main.dart';
+import 'package:heat/models/championship.dart';
+import 'package:heat/models/expansion_rules.dart';
 import 'package:heat/models/game_state.dart';
 import 'package:heat/models/heat_card.dart';
+import 'package:heat/models/track_data.dart';
 import 'package:heat/services/race_history_service.dart';
 import 'package:heat/theme/heat_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -85,7 +88,11 @@ void main() {
   });
 
   test('Undo last action and Restart round restore exact state', () {
-    final controller = HeatGameController(playerCount: 1, random: Random(7));
+    final controller = HeatGameController(
+      playerCount: 1,
+      enableWeatherAndPress: false,
+      random: Random(7),
+    );
     final initialHandIds = controller.hand.map((c) => c.id).toList();
     final initialDrawIds = controller.drawPile.map((c) => c.id).toList();
 
@@ -195,5 +202,114 @@ void main() {
 
     // Démarre directement à l'Étape 1 sans jet de dés en jeu
     expect(find.textContaining('1. Changer de vitesse'), findsOneWidget);
+  });
+
+  test('TrackCatalog has 10 valid circuits with matching space counts and Heat/Stress', () {
+    expect(TrackCatalog.all.length, 10);
+    for (final track in TrackCatalog.all) {
+      expect(track.spaces.length, track.totalSpaces, reason: track.id);
+      expect(track.corners, isNotEmpty, reason: track.id);
+    }
+
+    final italia = HeatGameController(
+      track: TrackCatalog.italia,
+      playerCount: 2,
+      enableWeatherAndPress: false,
+    );
+    expect(italia.track.id, 'italia');
+    expect(italia.totalLaps, 3);
+    expect(italia.engineHeat.length, 6);
+    expect(
+      italia.hand.where((c) => c.type == HeatCardType.stress).length +
+          italia.drawPile.where((c) => c.type == HeatCardType.stress).length,
+      3,
+    );
+
+    final espana = HeatGameController(track: TrackCatalog.espana, playerCount: 2);
+    expect(espana.track.totalSpaces, 109);
+    expect(espana.totalLaps, 1);
+  });
+
+  testWidgets('Track selection shows all 10 circuits and Random mode', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const HeatApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('JOUER'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Aléatoire'), findsAtLeastNWidgets(1));
+    expect(find.text('Deutschland'), findsOneWidget);
+    expect(find.text('Italia'), findsOneWidget);
+    expect(find.text('España'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('España'));
+    await tester.tap(find.text('España'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('109 cases'), findsOneWidget);
+    expect(find.text('1 tour (Officiel)'), findsOneWidget);
+  });
+
+  test('Expansion rules: Chicane weather, Flooded Japan, Tunnel España, Aggressive GB, Press Sponsor', () {
+    // 1. Chicanes partagent un seul jeton État de la piste
+    final japanWeather = TrackWeatherSetup.generate(TrackCatalog.japan, Random(4));
+    final c1 = japanWeather.cornerTokens[1];
+    final c2 = japanWeather.cornerTokens[2];
+    expect(c1 == c2, isTrue);
+
+    // 2. Légendes agressives sur Great Britain (chevrons sur 37, 43, 48)
+    expect(TrackCatalog.greatBritain.aggressiveChevronsAtProgress(37), 1);
+    expect(TrackCatalog.greatBritain.aggressiveChevronsAtProgress(43), 1);
+    expect(TrackCatalog.greatBritain.aggressiveChevronsAtProgress(48), 1);
+
+    // 3. Cases inondées (Japon) & Tunnels (Espagne)
+    expect(TrackCatalog.japan.isFloodedProgress(8), isTrue);
+    expect(TrackCatalog.espana.isTunnelProgress(20), isTrue);
+
+    // 4. Presse : virage Presse activé + paquet Sponsor initialisé
+    final controller = HeatGameController(
+      track: TrackCatalog.deutschland,
+      playerCount: 2,
+      enableWeatherAndPress: true,
+      random: Random(9),
+    );
+    expect(controller.pressCornerIds, isNotEmpty);
+    expect(controller.sponsorDeckCount, createSponsorDeck().length);
+
+    // 5. Paquet officiel Météo (6) et État de la piste (12) + Sponsor Fredo
+    expect(WeatherToken.all.length, 6);
+    expect(RoadConditionToken.officialDeck.length, 12);
+    expect(
+      createSponsorDeck().any((c) => c.subtitle == 'FREDO & F.LLO'),
+      isTrue,
+    );
+  });
+
+  testWidgets('Championship mode opens, drafts card (with duplicates pool), and launches race', (
+    WidgetTester tester,
+  ) async {
+    final draftPool = createChampionshipDraftPool(1, Random(3));
+    expect(draftPool.length, createSponsorDeck().length * 2);
+    expect(pointsForChampionshipRank(1), 9);
+    expect(pointsForChampionshipRank(2), 6);
+
+    await tester.pumpWidget(const HeatApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('CHAMPIONNAT'), findsOneWidget);
+    await tester.tap(find.text('CHAMPIONNAT'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Saison 1961'), findsOneWidget);
+    expect(find.text('Saison 1964 (Heavy Rain)'), findsOneWidget);
+    expect(find.text('Saison 1965 (Tunnel Vision)'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('DÉMARRER LE CHAMPIONNAT'));
+    await tester.tap(find.text('DÉMARRER LE CHAMPIONNAT'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Draft d\'avant-course'), findsOneWidget);
   });
 }

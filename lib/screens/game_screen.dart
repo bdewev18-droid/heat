@@ -6,6 +6,7 @@ import '../models/heat_card.dart';
 import '../models/track_data.dart';
 import '../services/race_history_service.dart';
 import '../theme/heat_theme.dart';
+import '../widgets/heat_card_widget.dart';
 import '../widgets/opponents_panel.dart';
 import '../widgets/player_dashboard.dart';
 import '../widgets/track_board.dart';
@@ -41,6 +42,7 @@ class GameScreen extends StatefulWidget {
     this.doublePressSponsors = false,
     this.slowPressSponsors = false,
     this.isChampionshipRace = false,
+    this.restoredController,
   });
 
   final TrackConfig? track;
@@ -55,6 +57,7 @@ class GameScreen extends StatefulWidget {
   final bool doublePressSponsors;
   final bool slowPressSponsors;
   final bool isChampionshipRace;
+  final HeatGameController? restoredController;
 
   @override
   State<GameScreen> createState() => _GameScreenState();
@@ -65,27 +68,100 @@ class _GameScreenState extends State<GameScreen> {
   bool _showSpaceMarkers = true;
   bool _isTouchingBoard = false;
   bool _historySavedForCurrentRace = false;
+  bool _showingSponsorDialog = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = HeatGameController(
-      track: widget.track,
-      totalLaps: widget.totalLaps,
-      includeStartingUpgrades: widget.includeStartingUpgrades,
-      includeBonusCards: widget.includeBonusCards,
-      enableWeatherAndPress: widget.enableWeatherAndPress,
-      playerCount: widget.playerCount,
-      fixedStartPosition: widget.fixedStartPosition,
-      initialExtraDeckCards: widget.initialExtraDeckCards,
-      startingSponsorCount: widget.startingSponsorCount,
-      doublePressSponsors: widget.doublePressSponsors,
-      slowPressSponsors: widget.slowPressSponsors,
-    );
+    _controller = widget.restoredController ??
+        HeatGameController(
+          track: widget.track,
+          totalLaps: widget.totalLaps,
+          includeStartingUpgrades: widget.includeStartingUpgrades,
+          includeBonusCards: widget.includeBonusCards,
+          enableWeatherAndPress: widget.enableWeatherAndPress,
+          playerCount: widget.playerCount,
+          fixedStartPosition: widget.fixedStartPosition,
+          initialExtraDeckCards: widget.initialExtraDeckCards,
+          startingSponsorCount: widget.startingSponsorCount,
+          doublePressSponsors: widget.doublePressSponsors,
+          slowPressSponsors: widget.slowPressSponsors,
+        );
+    _controller.enableAutoSave = true;
     _controller.addListener(_onControllerChanged);
   }
 
   void _onControllerChanged() {
+    final wonSponsor = _controller.lastWonSponsorCard;
+    if (wonSponsor != null && !_showingSponsorDialog && mounted) {
+      _showingSponsorDialog = true;
+      final reason = _controller.lastWonSponsorReason ?? '';
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => AlertDialog(
+            title: const Row(
+              children: [
+                Text('📰 '),
+                Expanded(
+                  child: Text(
+                    'Carte Sponsor gagnée !',
+                    style: TextStyle(fontWeight: FontWeight.w900),
+                  ),
+                ),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (reason.isNotEmpty) ...[
+                  Text(
+                    reason,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: HeatColors.trackGreen,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                HeatCardWidget(card: wonSponsor, width: 92),
+                const SizedBox(height: 10),
+                Text(
+                  wonSponsor.displayName,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 13.5,
+                    color: HeatColors.navyHeader,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Usage unique : retirée du jeu après utilisation.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 11, color: HeatColors.inkMuted),
+                ),
+              ],
+            ),
+            actions: [
+              ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  _showingSponsorDialog = false;
+                  _controller.acknowledgeWonSponsorCard();
+                },
+                icon: const Icon(Icons.check),
+                label: const Text('Valider et ajouter à ma main'),
+              ),
+            ],
+          ),
+        );
+      });
+    }
     if (_controller.step == RoundStep.finished && !_historySavedForCurrentRace) {
       _historySavedForCurrentRace = true;
       final now = DateTime.now();
@@ -293,7 +369,9 @@ class _GameScreenState extends State<GameScreen> {
                                 _buildTelemetryAndStandings(),
                                 const SizedBox(height: 10),
                                 Expanded(child: board),
-                                const SizedBox(height: 10),
+                                const SizedBox(height: 8),
+                                _buildNextCornerAndWeatherBar(),
+                                const SizedBox(height: 8),
                                 OpponentsPanel(controller: _controller),
                               ],
                             ),
@@ -327,6 +405,8 @@ class _GameScreenState extends State<GameScreen> {
                         _buildTelemetryAndStandings(),
                         const SizedBox(height: 8),
                         SizedBox(height: 330, child: board),
+                        const SizedBox(height: 8),
+                        _buildNextCornerAndWeatherBar(),
                         const SizedBox(height: 10),
                         TurnStepperPanel(controller: _controller),
                         const SizedBox(height: 10),
@@ -342,6 +422,123 @@ class _GameScreenState extends State<GameScreen> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildNextCornerAndWeatherBar() {
+    final nextInfo = _controller.nextCornerInfo;
+    final corner = nextInfo.corner;
+    final weather = _controller.weatherSetup.weather;
+    final currentSectorToken = _controller.enableWeatherAndPress
+        ? _controller.weatherSetup
+            .sectorTokenAtProgress(_controller.track, _controller.carProgress)
+        : null;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: HeatColors.paperCard,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: HeatColors.navyHeader, width: 1.4),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (corner != null) ...[
+            Builder(
+              builder: (context) {
+                final effLimit = _controller.enableWeatherAndPress
+                    ? _controller.weatherSetup.effectiveSpeedLimit(corner)
+                    : corner.speedLimit;
+                final cornerToken = _controller.enableWeatherAndPress
+                    ? _controller.weatherSetup.cornerTokens[corner.id]
+                    : null;
+                final hasPress = _controller.pressCornerIds.contains(corner.id);
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      '↪️ Prochain virage : ${corner.name}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 12.5,
+                        color: HeatColors.navyHeader,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: HeatColors.heatRed,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'Limite $effLimit${effLimit != corner.speedLimit ? " (base ${corner.speedLimit})" : ""}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      'Dans ${nextInfo.spacesBeforeCorner} case(s) • Franchit à ${nextInfo.spacesToCrossCorner}+',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: HeatColors.inkDark,
+                      ),
+                    ),
+                    if (cornerToken != null)
+                      Text(
+                        '• ${cornerToken.shortLabel} (${cornerToken.description})',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: HeatColors.heatOrange,
+                        ),
+                      ),
+                    if (hasPress)
+                      Text(
+                        '• 📰 Presse : gagne 1 Sponsor si ${_controller.slowPressSponsors ? "vitesse < $effLimit" : "Aspiration OU vitesse ≥ ${effLimit + 2}"} (sans tête-à-queue)',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: HeatColors.trackGreen,
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ] else
+            Text(
+              '🏁 Dernière ligne droite avant l\'arrivée (${nextInfo.spacesBeforeCorner} case(s))',
+              style: const TextStyle(
+                fontWeight: FontWeight.w900,
+                fontSize: 12.5,
+                color: HeatColors.trackGreen,
+              ),
+            ),
+          if (_controller.enableWeatherAndPress) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Météo (${weather.name}) : Départ = ${weather.carSetupDescription} • Secteurs ⛈️ = ${weather.sectorEffectDescription}'
+              '${currentSectorToken != null ? " | Secteur actuel : ${currentSectorToken.shortLabel} (${currentSectorToken.description})" : ""}',
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: HeatColors.inkMuted,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 

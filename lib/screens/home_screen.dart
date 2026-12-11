@@ -7,6 +7,7 @@ import '../models/heat_card.dart';
 import '../models/track_data.dart';
 import '../services/app_update_service.dart';
 import '../services/race_history_service.dart';
+import '../services/race_save_service.dart';
 import '../theme/heat_theme.dart';
 import '../widgets/heat_card_widget.dart';
 import 'championship_screen.dart';
@@ -43,12 +44,43 @@ class _HomeScreenState extends State<HomeScreen> {
   RemoteAppVersion? _pendingUpdate;
   bool _isCheckingUpdate = false;
   RaceHistorySummary? _historySummary;
+  Map<String, dynamic>? _savedRaceJson;
 
   @override
   void initState() {
     super.initState();
     _checkLaunchUpdate();
     _loadHistorySummary();
+    _loadSavedRace();
+  }
+
+  Future<void> _loadSavedRace() async {
+    final saved = await RaceSaveService.loadSavedRace();
+    if (!mounted) return;
+    setState(() {
+      _savedRaceJson = saved;
+    });
+  }
+
+  void _resumeSavedRace() {
+    final data = _savedRaceJson;
+    if (data == null) return;
+    final restored = HeatGameController.fromSavedJson(data);
+    if (restored == null) {
+      RaceSaveService.clearSavedRace();
+      setState(() => _savedRaceJson = null);
+      return;
+    }
+    Navigator.of(context)
+        .push(
+          MaterialPageRoute(
+            builder: (_) => GameScreen(restoredController: restored),
+          ),
+        )
+        .then((_) {
+          _loadHistorySummary();
+          _loadSavedRace();
+        });
   }
 
   Future<void> _loadHistorySummary() async {
@@ -96,13 +128,19 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         )
-        .then((_) => _loadHistorySummary());
+        .then((_) {
+          _loadHistorySummary();
+          _loadSavedRace();
+        });
   }
 
   void _openHistory() {
     Navigator.of(context)
         .push(MaterialPageRoute(builder: (_) => const HistoryScreen()))
-        .then((_) => _loadHistorySummary());
+        .then((_) {
+          _loadHistorySummary();
+          _loadSavedRace();
+        });
   }
 
   @override
@@ -301,6 +339,31 @@ class _HomeScreenState extends State<HomeScreen> {
           runSpacing: 12,
           alignment: WrapAlignment.center,
           children: [
+            if (_savedRaceJson != null)
+              SizedBox(
+                height: 54,
+                child: ElevatedButton.icon(
+                  onPressed: _resumeSavedRace,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: HeatColors.trackGreen,
+                    foregroundColor: Colors.white,
+                    elevation: 6,
+                    side: const BorderSide(color: HeatColors.heatGold, width: 2),
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(Icons.restore, size: 24),
+                  label: Text(
+                    'REPRENDRE (${(_savedRaceJson!['trackId'] as String? ?? '').toUpperCase()} • M${_savedRaceJson!['roundNumber'] ?? 1})',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+              ),
             SizedBox(
               width: 230,
               height: 54,
@@ -340,7 +403,10 @@ class _HomeScreenState extends State<HomeScreen> {
                           builder: (_) => const ChampionshipScreen(),
                         ),
                       )
-                      .then((_) => _loadHistorySummary());
+                      .then((_) {
+          _loadHistorySummary();
+          _loadSavedRace();
+        });
                 },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: HeatColors.navyHeader,

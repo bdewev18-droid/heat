@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 
+import '../services/race_save_service.dart';
 import '../theme/heat_theme.dart';
 import 'expansion_rules.dart';
 import 'heat_card.dart';
@@ -269,6 +270,9 @@ class HeatGameController extends ChangeNotifier {
   Set<int> _pressCornerIds = {};
   List<HeatCard> _sponsorDeck = [];
   bool _startedOnFloodedSpace = false;
+  HeatCard? _lastWonSponsorCard;
+  String? _lastWonSponsorReason;
+  bool enableAutoSave = false;
 
   // État piste & voiture du joueur
   int _roundNumber = 1;
@@ -359,6 +363,8 @@ class HeatGameController extends ChangeNotifier {
   TrackWeatherSetup get weatherSetup => _weatherSetup;
   Set<int> get pressCornerIds => Set.unmodifiable(_pressCornerIds);
   int get sponsorDeckCount => _sponsorDeck.length;
+  HeatCard? get lastWonSponsorCard => _lastWonSponsorCard;
+  String? get lastWonSponsorReason => _lastWonSponsorReason;
   bool get isOnFloodedSpace => _track.isFloodedProgress(_carProgress);
   bool get startedOnFloodedSpace => _startedOnFloodedSpace;
   bool get isInTunnel => _track.isTunnelProgress(_carProgress);
@@ -1737,6 +1743,12 @@ class HeatGameController extends ChangeNotifier {
               for (var k = 0; k < count && _sponsorDeck.isNotEmpty; k++) {
                 final sponsor = _sponsorDeck.removeAt(0);
                 _hand.add(sponsor);
+                _lastWonSponsorCard = sponsor;
+                _lastWonSponsorReason = slowPressSponsors
+                    ? '${event.corner.name} franchi sous la limite ($_turnSpeed < $limit)'
+                    : _slipstreamUsed
+                        ? '${event.corner.name} franchi grâce à l\'Aspiration'
+                        : '${event.corner.name} franchi à $_turnSpeed ≥ ${limit + 2}';
                 _playerRoundDetails.add(
                   '📰 Presse (${event.corner.name}) : +1 Sponsor (${sponsor.subtitle ?? sponsor.displayName})',
                 );
@@ -1886,6 +1898,24 @@ class HeatGameController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void acknowledgeWonSponsorCard() {
+    _lastWonSponsorCard = null;
+    _lastWonSponsorReason = null;
+    notifyListeners();
+  }
+
+  @override
+  void notifyListeners() {
+    super.notifyListeners();
+    if (enableAutoSave) {
+      if (_step == RoundStep.finished) {
+        RaceSaveService.clearSavedRace();
+      } else {
+        RaceSaveService.saveRace(toJson());
+      }
+    }
+  }
+
   void shuffleDrawPile() {
     _drawPile.shuffle(_random);
     _log('Pioche mélangée (${_drawPile.length} cartes).');
@@ -2024,6 +2054,182 @@ class HeatGameController extends ChangeNotifier {
     _eventLog.insert(0, '[M$_roundNumber] $message');
     if (_eventLog.length > 60) {
       _eventLog.removeRange(60, _eventLog.length);
+    }
+  }
+
+  Map<String, dynamic> toJson() => {
+        'trackId': _track.id,
+        'totalLaps': _totalLaps,
+        'includeStartingUpgrades': _includeStartingUpgrades,
+        'includeBonusCards': _includeBonusCards,
+        'enableWeatherAndPress': _enableWeatherAndPress,
+        'playerCount': _playerCount,
+        'fixedStartPosition': _fixedStartPosition,
+        'playerStartPosition': _playerStartPosition,
+        'startingSponsorCount': startingSponsorCount,
+        'doublePressSponsors': doublePressSponsors,
+        'slowPressSponsors': slowPressSponsors,
+        'weatherSetup': _weatherSetup.toJson(),
+        'pressCornerIds': _pressCornerIds.toList(),
+        'sponsorDeck': _sponsorDeck.map((c) => c.toJson()).toList(),
+        'startedOnFloodedSpace': _startedOnFloodedSpace,
+        'roundNumber': _roundNumber,
+        'carProgress': _carProgress,
+        'carLane': _carLane,
+        'playerFinished': _playerFinished,
+        'playerFinishRank': _playerFinishRank,
+        'roundStartProgress': _roundStartProgress,
+        'moveFloorProgress': _moveFloorProgress,
+        'pendingStepsToMove': _pendingStepsToMove,
+        'turnSpacesMoved': _turnSpacesMoved,
+        'turnSpeed': _turnSpeed,
+        'gear': _gear,
+        'roundStartGear': _roundStartGear,
+        'selectedTargetGear': _selectedTargetGear,
+        'step': _step.name,
+        'playerClutteredThisRound': _playerClutteredThisRound,
+        'adrenalineEligible': _adrenalineEligible,
+        'adrenalineEnabled': _adrenalineEnabled,
+        'adrenalineSpeedUsed': _adrenalineSpeedUsed,
+        'boostUsed': _boostUsed,
+        'slipstreamUsed': _slipstreamUsed,
+        'cooldownsUsed': _cooldownsUsed,
+        'superCoolUsed': _superCoolUsed,
+        'draftUsed': _draftUsed,
+        'reduceStressUsed': _reduceStressUsed,
+        'cornersResolved': _cornersResolved,
+        'drawPile': _drawPile.map((c) => c.toJson()).toList(),
+        'hand': _hand.map((c) => c.toJson()).toList(),
+        'playArea': _playArea.map((c) => c.toJson()).toList(),
+        'discardPile': _discardPile.map((c) => c.toJson()).toList(),
+        'engineHeat': _engineHeat.map((c) => c.toJson()).toList(),
+        'stressReserve': _stressReserve.map((c) => c.toJson()).toList(),
+        'eventLog': _eventLog,
+        'bots': _bots.map((b) => b.toJson()).toList(),
+        'turnOrderQueue': _turnOrderQueue
+            .map(
+              (e) => {
+                'racerId': e.racerId,
+                'name': e.name,
+                'color': e.color.toARGB32(),
+                'isHuman': e.isHuman,
+              },
+            )
+            .toList(),
+        'activeTurnIndex': _activeTurnIndex,
+      };
+
+  static HeatGameController? fromSavedJson(Map<String, dynamic> j) {
+    try {
+      final trackId = j['trackId'] as String? ?? 'deutschland';
+      final track = TrackCatalog.all.firstWhere(
+        (t) => t.id == trackId,
+        orElse: () => TrackCatalog.deutschland,
+      );
+      final ctrl = HeatGameController(
+        track: track,
+        totalLaps: j['totalLaps'] as int? ?? track.defaultLaps,
+        includeStartingUpgrades: j['includeStartingUpgrades'] as bool? ?? false,
+        includeBonusCards: j['includeBonusCards'] as bool? ?? false,
+        enableWeatherAndPress: j['enableWeatherAndPress'] as bool? ?? true,
+        playerCount: j['playerCount'] as int? ?? 3,
+        fixedStartPosition: j['fixedStartPosition'] as int?,
+        startingSponsorCount: j['startingSponsorCount'] as int? ?? 0,
+        doublePressSponsors: j['doublePressSponsors'] as bool? ?? false,
+        slowPressSponsors: j['slowPressSponsors'] as bool? ?? false,
+      );
+
+      List<HeatCard> parseCards(String key) =>
+          (j[key] as List<dynamic>? ?? [])
+              .map((e) => HeatCard.fromJson(e as Map<String, dynamic>))
+              .toList();
+
+      ctrl._playerStartPosition = j['playerStartPosition'] as int? ?? 1;
+      if (j['weatherSetup'] is Map<String, dynamic>) {
+        ctrl._weatherSetup = TrackWeatherSetup.fromJson(
+          j['weatherSetup'] as Map<String, dynamic>,
+        );
+      }
+      ctrl._pressCornerIds =
+          (j['pressCornerIds'] as List<dynamic>? ?? []).cast<int>().toSet();
+      ctrl._sponsorDeck = parseCards('sponsorDeck');
+      ctrl._startedOnFloodedSpace =
+          j['startedOnFloodedSpace'] as bool? ?? false;
+      ctrl._roundNumber = j['roundNumber'] as int? ?? 1;
+      ctrl._carProgress = j['carProgress'] as int? ?? 0;
+      ctrl._carLane = j['carLane'] as int? ?? 0;
+      ctrl._playerFinished = j['playerFinished'] as bool? ?? false;
+      ctrl._playerFinishRank = j['playerFinishRank'] as int?;
+      ctrl._roundStartProgress = j['roundStartProgress'] as int? ?? 0;
+      ctrl._moveFloorProgress = j['moveFloorProgress'] as int? ?? 0;
+      ctrl._pendingStepsToMove = j['pendingStepsToMove'] as int? ?? 0;
+      ctrl._turnSpacesMoved = j['turnSpacesMoved'] as int? ?? 0;
+      ctrl._turnSpeed = j['turnSpeed'] as int? ?? 0;
+      ctrl._gear = j['gear'] as int? ?? 1;
+      ctrl._roundStartGear = j['roundStartGear'] as int? ?? 1;
+      ctrl._selectedTargetGear = j['selectedTargetGear'] as int? ?? 1;
+
+      final stepName = j['step'] as String? ?? 'shiftGears';
+      ctrl._step = RoundStep.values.firstWhere(
+        (s) => s.name == stepName,
+        orElse: () => RoundStep.shiftGears,
+      );
+      if (ctrl._step == RoundStep.botTurn) {
+        ctrl._isBotAnimating = false;
+      }
+
+      ctrl._playerClutteredThisRound =
+          j['playerClutteredThisRound'] as bool? ?? false;
+      ctrl._adrenalineEligible = j['adrenalineEligible'] as bool? ?? false;
+      ctrl._adrenalineEnabled = j['adrenalineEnabled'] as bool? ?? false;
+      ctrl._adrenalineSpeedUsed = j['adrenalineSpeedUsed'] as bool? ?? false;
+      ctrl._boostUsed = j['boostUsed'] as bool? ?? false;
+      ctrl._slipstreamUsed = j['slipstreamUsed'] as bool? ?? false;
+      ctrl._cooldownsUsed = j['cooldownsUsed'] as int? ?? 0;
+      ctrl._superCoolUsed = j['superCoolUsed'] as int? ?? 0;
+      ctrl._draftUsed = j['draftUsed'] as int? ?? 0;
+      ctrl._reduceStressUsed = j['reduceStressUsed'] as int? ?? 0;
+      ctrl._cornersResolved = j['cornersResolved'] as bool? ?? false;
+
+      ctrl._drawPile = parseCards('drawPile');
+      ctrl._hand = parseCards('hand');
+      ctrl._playArea = parseCards('playArea');
+      ctrl._discardPile = parseCards('discardPile');
+      ctrl._engineHeat = parseCards('engineHeat');
+      ctrl._stressReserve = parseCards('stressReserve');
+
+      ctrl._eventLog
+        ..clear()
+        ..addAll((j['eventLog'] as List<dynamic>? ?? []).cast<String>());
+
+      final botList = j['bots'] as List<dynamic>? ?? [];
+      for (final bJson in botList) {
+        final m = bJson as Map<String, dynamic>;
+        final bId = m['id'] as String?;
+        for (final bot in ctrl._bots) {
+          if (bot.id == bId) {
+            bot.restoreFromJson(m);
+            break;
+          }
+        }
+      }
+
+      ctrl._turnOrderQueue = (j['turnOrderQueue'] as List<dynamic>? ?? [])
+          .map((raw) {
+            final m = raw as Map<String, dynamic>;
+            return TurnOrderEntry(
+              racerId: m['racerId'] as String? ?? 'player',
+              name: m['name'] as String? ?? 'Pilote',
+              color: Color(m['color'] as int? ?? 0xFF000000),
+              isHuman: m['isHuman'] as bool? ?? false,
+            );
+          })
+          .toList();
+      ctrl._activeTurnIndex = j['activeTurnIndex'] as int? ?? -1;
+      ctrl._markRoundStartSnapshot();
+      return ctrl;
+    } catch (_) {
+      return null;
     }
   }
 }

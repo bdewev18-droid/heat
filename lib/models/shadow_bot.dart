@@ -322,6 +322,59 @@ class ShadowBot {
     _lastSpunOut = s.lastSpunOut;
   }
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'progress': progress,
+        'lane': lane,
+        'diceRoll': diceRoll,
+        'finished': finished,
+        'finishRank': finishRank,
+        'gear': _gear,
+        'previousGear': _previousGear,
+        'shiftHeatPaidThisRound': _shiftHeatPaidThisRound,
+        'roundStartProgress': _roundStartProgress,
+        'plannedCluttered': _plannedCluttered,
+        'drawPile': _drawPile.map((c) => c.toJson()).toList(),
+        'hand': _hand.map((c) => c.toJson()).toList(),
+        'playArea': _playArea.map((c) => c.toJson()).toList(),
+        'discardPile': _discardPile.map((c) => c.toJson()).toList(),
+        'engineHeat': _engineHeat.map((c) => c.toJson()).toList(),
+        'lastRevealedCards': _lastRevealedCards.map((c) => c.toJson()).toList(),
+        'lastTurnSpeed': _lastTurnSpeed,
+        'lastHeatSpent': _lastHeatSpent,
+        'lastHeatMissing': _lastHeatMissing,
+        'lastCooledHeat': _lastCooledHeat,
+        'lastSpunOut': _lastSpunOut,
+      };
+
+  void restoreFromJson(Map<String, dynamic> j) {
+    List<HeatCard> parseCards(String key) =>
+        (j[key] as List<dynamic>? ?? [])
+            .map((e) => HeatCard.fromJson(e as Map<String, dynamic>))
+            .toList();
+    progress = j['progress'] as int? ?? 0;
+    lane = j['lane'] as int? ?? 0;
+    diceRoll = j['diceRoll'] as int? ?? 1;
+    finished = j['finished'] as bool? ?? false;
+    finishRank = j['finishRank'] as int?;
+    _gear = j['gear'] as int? ?? 1;
+    _previousGear = j['previousGear'] as int? ?? 1;
+    _shiftHeatPaidThisRound = j['shiftHeatPaidThisRound'] as int? ?? 0;
+    _roundStartProgress = j['roundStartProgress'] as int? ?? 0;
+    _plannedCluttered = j['plannedCluttered'] as bool? ?? false;
+    _drawPile = parseCards('drawPile');
+    _hand = parseCards('hand');
+    _playArea = parseCards('playArea');
+    _discardPile = parseCards('discardPile');
+    _engineHeat = parseCards('engineHeat');
+    _lastRevealedCards = parseCards('lastRevealedCards');
+    _lastTurnSpeed = j['lastTurnSpeed'] as int? ?? 0;
+    _lastHeatSpent = j['lastHeatSpent'] as int? ?? 0;
+    _lastHeatMissing = j['lastHeatMissing'] as int? ?? 0;
+    _lastCooledHeat = j['lastCooledHeat'] as int? ?? 0;
+    _lastSpunOut = j['lastSpunOut'] as bool? ?? false;
+  }
+
   RacerTrackState toTrackState() => RacerTrackState(
         id: id,
         name: name,

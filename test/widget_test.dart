@@ -8,6 +8,7 @@ import 'package:heat/models/game_state.dart';
 import 'package:heat/models/heat_card.dart';
 import 'package:heat/models/track_data.dart';
 import 'package:heat/services/race_history_service.dart';
+import 'package:heat/services/race_save_service.dart';
 import 'package:heat/theme/heat_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -311,5 +312,26 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Draft d\'avant-course'), findsOneWidget);
+  });
+
+  test('RaceSaveService & HeatGameController serialization round-trip', () async {
+    final controller = HeatGameController(
+      track: TrackCatalog.italia,
+      playerCount: 3,
+      random: Random(21),
+    );
+    controller.selectTargetGear(2);
+    controller.confirmShiftGear();
+
+    await RaceSaveService.saveRace(controller.toJson());
+    final loaded = await RaceSaveService.loadSavedRace();
+    expect(loaded, isNotNull);
+
+    final restored = HeatGameController.fromSavedJson(loaded!);
+    expect(restored, isNotNull);
+    expect(restored!.track.id, 'italia');
+    expect(restored.gear, 2);
+    expect(restored.step, RoundStep.playCards);
+    expect(restored.hand.length, controller.hand.length);
   });
 }

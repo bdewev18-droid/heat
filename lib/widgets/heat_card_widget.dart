@@ -110,20 +110,44 @@ class HeatCardWidget extends StatelessWidget {
           ),
         ),
         Positioned(
-          top: 4,
+          top: 3,
           right: 4,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
             decoration: BoxDecoration(
-              color: HeatColors.heatGold,
+              color: Colors.white,
               borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: Colors.black, width: 1.3),
             ),
             child: Text(
-              'SPONSOR',
+              value,
               style: TextStyle(
-                color: HeatColors.navyHeader,
-                fontSize: compact ? 6.5 : 7.5,
+                color: Colors.black,
+                fontSize: compact ? 12 : 15,
                 fontWeight: FontWeight.w900,
+                height: 1.05,
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          bottom: 3,
+          left: 4,
+          right: 4,
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: HeatColors.heatGold,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                'SPONSOR',
+                style: TextStyle(
+                  color: HeatColors.navyHeader,
+                  fontSize: compact ? 6.5 : 7.5,
+                  fontWeight: FontWeight.w900,
+                ),
               ),
             ),
           ),

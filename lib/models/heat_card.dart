@@ -138,6 +138,49 @@ class HeatCard {
         return isStartingUpgrade ? 'Heat (Départ)' : 'Heat';
     }
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'type': type.name,
+        'speedValue': speedValue,
+        'isStartingUpgrade': isStartingUpgrade,
+        'heatCost': heatCost,
+        'slipstreamBonus': slipstreamBonus,
+        'cooldownValue': cooldownValue,
+        'boostCount': boostCount,
+        'superCoolValue': superCoolValue,
+        'draftValue': draftValue,
+        'reduceStressValue': reduceStressValue,
+        'scrapCount': scrapCount,
+        'speedLimitAdjust': speedLimitAdjust,
+        'hasRefresh': hasRefresh,
+        'subtitle': subtitle,
+      };
+
+  factory HeatCard.fromJson(Map<String, dynamic> json) {
+    final typeName = json['type'] as String? ?? 'basic';
+    final parsedType = HeatCardType.values.firstWhere(
+      (t) => t.name == typeName,
+      orElse: () => HeatCardType.basic,
+    );
+    return HeatCard(
+      id: json['id'] as String? ?? 'card',
+      type: parsedType,
+      speedValue: json['speedValue'] as int?,
+      isStartingUpgrade: json['isStartingUpgrade'] as bool? ?? false,
+      heatCost: json['heatCost'] as int? ?? 0,
+      slipstreamBonus: json['slipstreamBonus'] as int? ?? 0,
+      cooldownValue: json['cooldownValue'] as int? ?? 0,
+      boostCount: json['boostCount'] as int? ?? 0,
+      superCoolValue: json['superCoolValue'] as int? ?? 0,
+      draftValue: json['draftValue'] as int? ?? 0,
+      reduceStressValue: json['reduceStressValue'] as int? ?? 0,
+      scrapCount: json['scrapCount'] as int? ?? 0,
+      speedLimitAdjust: json['speedLimitAdjust'] as int? ?? 0,
+      hasRefresh: json['hasRefresh'] as bool? ?? false,
+      subtitle: json['subtitle'] as String?,
+    );
+  }
 }
 
 /// Carte Bonus Deckbuild de Green Hornet :

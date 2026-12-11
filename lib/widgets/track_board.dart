@@ -169,7 +169,7 @@ class _TrackBoardState extends State<TrackBoard> {
                                 final height = constraints.maxHeight;
                                 // Taille proportionnelle à 1 voie de la piste
                                 final carLength =
-                                    (width * 0.027).clamp(13.0, 25.0);
+                                    (width * 0.024).clamp(12.0, 22.0);
                                 final carThickness = carLength * 0.54;
 
                                 return Stack(
@@ -511,55 +511,118 @@ class _TrackBoardState extends State<TrackBoard> {
     final ux = len > 0.001 ? dx / len : 0.0;
     final uy = len > 0.001 ? dy / len : 0.0;
 
-    // Décalage vers l'intérieur du circuit pour dégager la piste et l'indicateur rouge
-    final nx = (corner.linePosition.dx + ux * 0.068).clamp(0.06, 0.90);
-    final ny = (corner.linePosition.dy + uy * 0.068).clamp(0.06, 0.92);
+    // Décalage vers l'intérieur du circuit pour dégager la piste et le cercle rouge
+    final nx = (corner.linePosition.dx + ux * 0.082).clamp(0.06, 0.94);
+    final ny = (corner.linePosition.dy + uy * 0.082).clamp(0.06, 0.94);
 
     return Positioned(
-      left: (nx * width - 28).clamp(6.0, math.max(6.0, width - 86)),
-      top: (ny * height - 10).clamp(6.0, math.max(6.0, height - 24)),
-      child: IgnorePointer(
-        child: _buildCornerConditionBadge(corner),
-      ),
+      left: (nx * width - 16).clamp(6.0, math.max(6.0, width - 48)),
+      top: (ny * height - 11).clamp(6.0, math.max(6.0, height - 24)),
+      child: _buildCornerConditionBadge(corner),
     );
+  }
+
+  String _compactTokenIcon(RoadConditionToken token) {
+    switch (token.type) {
+      case RoadConditionType.speedPlusOne:
+        return '+1';
+      case RoadConditionType.speedMinusOne:
+        return '-1';
+      case RoadConditionType.overheat:
+        return '🔥';
+      case RoadConditionType.sectorSlipstreamPlusOne:
+        return '💨';
+      case RoadConditionType.sectorHeatControl:
+        return '⚡';
+      case RoadConditionType.sectorWeather:
+        return '⛈️';
+    }
   }
 
   Widget _buildCornerConditionBadge(TrackCorner corner) {
     final hasPress = widget.pressCornerIds.contains(corner.id);
     final cToken = widget.weatherSetup?.cornerTokens[corner.id];
     final sToken = widget.weatherSetup?.sectorTokens[corner.id];
-    final tokenLabel = cToken?.shortLabel ?? sToken?.shortLabel;
+    final token = cToken ?? sToken;
+    final iconText = token == null ? null : _compactTokenIcon(token);
+    final effLimit = widget.weatherSetup?.effectiveSpeedLimit(corner) ??
+        corner.speedLimit;
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
-      decoration: BoxDecoration(
-        color: HeatColors.navyHeader.withValues(alpha: 0.90),
-        borderRadius: BorderRadius.circular(5),
-        border: Border.all(
-          color: hasPress ? HeatColors.heatGold : Colors.white70,
-          width: 1.1,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (hasPress)
-            const Text(
-              '📰',
-              style: TextStyle(fontSize: 9, height: 1),
-            ),
-          if (hasPress && tokenLabel != null) const SizedBox(width: 2),
-          if (tokenLabel != null)
-            Text(
-              tokenLabel,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 8.5,
-                fontWeight: FontWeight.w900,
-                height: 1.05,
+    return Tooltip(
+      message: [
+        '${corner.name} (Lim. $effLimit)',
+        if (hasPress)
+          '📰 Presse : passe par Aspiration ou à vitesse ≥ ${effLimit + 2}',
+        if (token != null) token.description,
+      ].join('\n'),
+      child: GestureDetector(
+        onTap: () {
+          showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: Text(corner.name),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Limite effective : $effLimit'
+                    '${effLimit != corner.speedLimit ? " (base ${corner.speedLimit})" : ""}',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  if (hasPress) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      '📰 Presse : gagne 1 carte Sponsor en franchissant ce virage sans tête-à-queue par Aspiration OU à vitesse ≥ ${effLimit + 2}.',
+                    ),
+                  ],
+                  if (token != null) ...[
+                    const SizedBox(height: 8),
+                    Text('${token.shortLabel} : ${token.description}'),
+                  ],
+                ],
               ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('OK'),
+                ),
+              ],
             ),
-        ],
+          );
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+          decoration: BoxDecoration(
+            color: HeatColors.navyHeader.withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: hasPress ? HeatColors.heatGold : Colors.white70,
+              width: 1.2,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (hasPress)
+                const Text(
+                  '📰',
+                  style: TextStyle(fontSize: 10, height: 1),
+                ),
+              if (hasPress && iconText != null) const SizedBox(width: 2),
+              if (iconText != null)
+                Text(
+                  iconText,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w900,
+                    height: 1.05,
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -580,13 +643,21 @@ class _TrackBoardState extends State<TrackBoard> {
       isSharedSpace: carsOnSameSpace > 1,
     );
     final isActive = widget.activeRacerId == racer.id;
+    // Aligne l'avant de la voiture avec le bord avant de la case
+    final backShift = carLength * 0.14;
+    final leftPx = pos.dx * width -
+        carLength / 2 -
+        math.cos(space.angle) * backShift;
+    final topPx = pos.dy * height -
+        carThickness / 2 -
+        math.sin(space.angle) * backShift;
 
     return AnimatedPositioned(
       key: ValueKey('car_${racer.id}'),
       duration: const Duration(milliseconds: 190),
       curve: Curves.easeOutCubic,
-      left: pos.dx * width - carLength / 2,
-      top: pos.dy * height - carThickness / 2,
+      left: leftPx,
+      top: topPx,
       child: IgnorePointer(
         child: Transform.rotate(
           alignment: Alignment.center,

@@ -344,4 +344,48 @@ class TrackWeatherSetup {
     return sToken?.type == RoadConditionType.sectorWeather &&
         weather.sectorEffect == WeatherSectorEffectType.noCooling;
   }
+
+  Map<String, dynamic> toJson() => {
+        'weatherId': weather.id,
+        'cornerTokens': {
+          for (final e in cornerTokens.entries) '${e.key}': e.value.type.name,
+        },
+        'sectorTokens': {
+          for (final e in sectorTokens.entries) '${e.key}': e.value.type.name,
+        },
+      };
+
+  factory TrackWeatherSetup.fromJson(Map<String, dynamic> json) {
+    final wId = json['weatherId'] as String?;
+    final weather = WeatherToken.all.firstWhere(
+      (w) => w.id == wId,
+      orElse: () => TrackWeatherSetup.empty().weather,
+    );
+    RoadConditionToken? tokenForName(String name) {
+      for (final t in RoadConditionToken.officialDeck) {
+        if (t.type.name == name) return t;
+      }
+      return null;
+    }
+
+    final rawCorner = json['cornerTokens'] as Map<String, dynamic>? ?? {};
+    final rawSector = json['sectorTokens'] as Map<String, dynamic>? ?? {};
+    final cMap = <int, RoadConditionToken>{};
+    for (final e in rawCorner.entries) {
+      final k = int.tryParse(e.key);
+      final tok = tokenForName(e.value as String? ?? '');
+      if (k != null && tok != null) cMap[k] = tok;
+    }
+    final sMap = <int, RoadConditionToken>{};
+    for (final e in rawSector.entries) {
+      final k = int.tryParse(e.key);
+      final tok = tokenForName(e.value as String? ?? '');
+      if (k != null && tok != null) sMap[k] = tok;
+    }
+    return TrackWeatherSetup(
+      weather: weather,
+      cornerTokens: cMap,
+      sectorTokens: sMap,
+    );
+  }
 }

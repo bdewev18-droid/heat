@@ -169,7 +169,7 @@ class _TrackBoardState extends State<TrackBoard> {
                                 final height = constraints.maxHeight;
                                 // Taille proportionnelle à 1 voie de la piste
                                 final carLength =
-                                    (width * 0.024).clamp(12.0, 22.0);
+                                    (width * 0.020).clamp(10.0, 19.0);
                                 final carThickness = carLength * 0.54;
 
                                 return Stack(
@@ -643,14 +643,9 @@ class _TrackBoardState extends State<TrackBoard> {
       isSharedSpace: carsOnSameSpace > 1,
     );
     final isActive = widget.activeRacerId == racer.id;
-    // Aligne l'avant de la voiture avec le bord avant de la case
-    final backShift = carLength * 0.14;
-    final leftPx = pos.dx * width -
-        carLength / 2 -
-        math.cos(space.angle) * backShift;
-    final topPx = pos.dy * height -
-        carThickness / 2 -
-        math.sin(space.angle) * backShift;
+    // Centre la voiture proprement dans la case sans déborder sur la case précédente
+    final leftPx = pos.dx * width - carLength / 2;
+    final topPx = pos.dy * height - carThickness / 2;
 
     return AnimatedPositioned(
       key: ValueKey('car_${racer.id}'),

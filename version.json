@@ -1,6 +1,6 @@
 {
-  "version": "1.9.0",
-  "buildNumber": 10,
+  "version": "1.9.1",
+  "buildNumber": 11,
   "apkUrl": "https://github.com/bdewev18-droid/heat/releases/latest/download/app-release.apk",
-  "releaseNotes": "v1.9.0 (Build 10) : Alignement des voitures & courbes lissées, pastilles cliquables sur virages, bandeau détaillé virage/Presse/Météo sous la carte, validation visuelle gain Sponsor, mot SPONSOR en bas de carte et sauvegarde locale automatique."
+  "releaseNotes": "v1.9.1 (Build 11) : Recalage précis du tracé Japon (chicane Est, pont et boucles) et centrage/taille ajustée des voitures dans les cases."
 }

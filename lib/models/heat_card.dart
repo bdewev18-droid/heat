@@ -1,3 +1,5 @@
+import 'package:flutter/material.dart';
+
 /// Types de cartes du jeu de base Heat: Pedal to the Metal + cartes Bonus Deckbuild.
 enum HeatCardType {
   /// Cartes Vitesse de base (1 à 4), identifiées par le symbole tachymètre.
@@ -38,6 +40,7 @@ class HeatCard {
     this.speedLimitAdjust = 0,
     this.hasRefresh = false,
     this.subtitle,
+    this.imageAsset,
   });
 
   final String id;
@@ -79,8 +82,11 @@ class HeatCard {
   /// Symbole Rafraîchir / Refresh (optionnel, Étape 5) : remet la carte sur le haut de la pioche.
   final bool hasRefresh;
 
-  /// Nom / sous-titre (ex. nom de Sponsor).
+  /// Nom / sous-titre (ex. nom de Sponsor ou carte Amélioration Garage).
   final String? subtitle;
+
+  /// Chemin d'asset de la photo réelle de la carte (si disponible).
+  final String? imageAsset;
 
   bool get isBasic => type == HeatCardType.basic;
   bool get isBonus => type == HeatCardType.bonus;
@@ -114,7 +120,10 @@ class HeatCard {
       case HeatCardType.basic:
         return 'Vitesse $speedValue';
       case HeatCardType.upgradeSpeed:
-        return 'Amélioration $speedValue';
+        if (subtitle != null && subtitle!.isNotEmpty) {
+          return '$subtitle (${speedValue ?? '+'})';
+        }
+        return 'Amélioration ${speedValue ?? '+'}';
       case HeatCardType.bonus:
         return 'Bonus Blanche $speedValue (🔥$heatCost, +$slipstreamBonus Asp.)';
       case HeatCardType.sponsor:
@@ -155,6 +164,7 @@ class HeatCard {
         'speedLimitAdjust': speedLimitAdjust,
         'hasRefresh': hasRefresh,
         'subtitle': subtitle,
+        'imageAsset': imageAsset,
       };
 
   factory HeatCard.fromJson(Map<String, dynamic> json) {
@@ -179,12 +189,77 @@ class HeatCard {
       speedLimitAdjust: json['speedLimitAdjust'] as int? ?? 0,
       hasRefresh: json['hasRefresh'] as bool? ?? false,
       subtitle: json['subtitle'] as String?,
+      imageAsset: json['imageAsset'] as String?,
     );
   }
 }
 
+/// Convertit la couleur d'un pilote/bot en clé de dossier de cartes (`green`, `red`, `black`, `grey`, `blue`, `yellow`).
+String cardColorKeyFromColor(Color color) {
+  final argb = color.toARGB32();
+  switch (argb) {
+    case 0xFF2E7D32:
+      return 'green';
+    case 0xFF1565C0:
+      return 'blue';
+    case 0xFFD8231D:
+    case 0xFFE65100:
+      return 'red';
+    case 0xFFC79100:
+      return 'yellow';
+    case 0xFF37474F:
+    case 0xFF7B1FA2:
+      return 'black';
+    case 0xFF546E7A:
+      return 'grey';
+  }
+  final r = (color.r * 255).round();
+  final g = (color.g * 255).round();
+  final b = (color.b * 255).round();
+  if (g > r + 25 && g > b + 25) return 'green';
+  if (b > r + 25 && b > g + 15) return 'blue';
+  if (r > g + 45 && r > b + 45) return 'red';
+  if (r > 150 && g > 110 && b < 80) return 'yellow';
+  if (r < 85 && g < 85 && b < 95) return 'black';
+  return 'grey';
+}
+
+/// Résout le chemin d'image réel pour une carte donnée et une couleur de pilote.
+String? resolveCardImageAsset(HeatCard card, {String colorKey = 'green'}) {
+  if (card.imageAsset != null && card.imageAsset!.isNotEmpty) {
+    return card.imageAsset;
+  }
+  switch (card.type) {
+    case HeatCardType.basic:
+      final v = card.speedValue;
+      if (v != null && v >= 1 && v <= 4) {
+        return 'assets/images/cards/base/${colorKey}_$v.jpg';
+      }
+      return null;
+    case HeatCardType.upgradeSpeed:
+      if (card.isStartingUpgrade &&
+          (card.speedValue == 0 || card.speedValue == 5)) {
+        return 'assets/images/cards/base/${colorKey}_${card.speedValue}.jpg';
+      }
+      return null;
+    case HeatCardType.heat:
+      if (card.isStartingUpgrade) {
+        return 'assets/images/cards/base/${colorKey}_heat.jpg';
+      }
+      return 'assets/images/cards/garage/heat_upgrade.jpg';
+    case HeatCardType.bonus:
+      if (card.id == 'bonus_white_slipstream_1') {
+        return 'assets/images/cards/garage/rpm_1_red.jpg';
+      }
+      return null;
+    case HeatCardType.sponsor:
+    case HeatCardType.stress:
+      return null;
+  }
+}
+
 /// Carte Bonus Deckbuild de Green Hornet :
-/// Carte blanche, vitesse noire 1, coûte 1 Heat à jouer, +3 en Aspiration (en plus des +2).
+/// Carte blanche R.P.M. 1, vitesse 1, coûte 1 Heat à jouer, +3 en Aspiration (en plus des +2).
 HeatCard createWhiteSlipstreamBonusCard() {
   return const HeatCard(
     id: 'bonus_white_slipstream_1',
@@ -192,7 +267,420 @@ HeatCard createWhiteSlipstreamBonusCard() {
     speedValue: 1,
     heatCost: 1,
     slipstreamBonus: 3,
+    subtitle: 'R.P.M. 1',
+    imageAsset: 'assets/images/cards/garage/rpm_1_red.jpg',
   );
+}
+
+/// Paquet complet des 46 cartes Amélioration du Module Garage (Draft du jeu de base)
+/// avec leurs visuels photo authentiques.
+List<HeatCard> createGarageUpgradeDeck() {
+  return const [
+    // CARROSSERIE (6)
+    HeatCard(
+      id: 'gar_carrosserie_1',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 1,
+      reduceStressValue: 3,
+      subtitle: 'Carrosserie 1',
+      imageAsset: 'assets/images/cards/garage/carrosserie_1.jpg',
+    ),
+    HeatCard(
+      id: 'gar_carrosserie_2_slip',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 2,
+      reduceStressValue: 1,
+      slipstreamBonus: 1,
+      subtitle: 'Carrosserie 2 (Asp.)',
+      imageAsset: 'assets/images/cards/garage/carrosserie_2_slip.jpg',
+    ),
+    HeatCard(
+      id: 'gar_carrosserie_2_cool',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 2,
+      reduceStressValue: 1,
+      cooldownValue: 1,
+      scrapCount: 1,
+      subtitle: 'Carrosserie 2 (Refr.)',
+      imageAsset: 'assets/images/cards/garage/carrosserie_2_cool.jpg',
+    ),
+    HeatCard(
+      id: 'gar_carrosserie_3',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 3,
+      reduceStressValue: 2,
+      subtitle: 'Carrosserie 3',
+      imageAsset: 'assets/images/cards/garage/carrosserie_3.jpg',
+    ),
+    HeatCard(
+      id: 'gar_carrosserie_5',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 5,
+      reduceStressValue: 1,
+      subtitle: 'Carrosserie 5',
+      imageAsset: 'assets/images/cards/garage/carrosserie_5.jpg',
+    ),
+    HeatCard(
+      id: 'gar_carrosserie_6',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 6,
+      heatCost: 1,
+      reduceStressValue: 3,
+      subtitle: 'Carrosserie 6',
+      imageAsset: 'assets/images/cards/garage/carrosserie_6.jpg',
+    ),
+    // FREINS (4)
+    HeatCard(
+      id: 'gar_freins_1234',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 4,
+      heatCost: 1,
+      subtitle: 'Freins 1|2|3|4',
+      imageAsset: 'assets/images/cards/garage/freins_1234.jpg',
+    ),
+    HeatCard(
+      id: 'gar_freins_13',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 3,
+      subtitle: 'Freins 1|3',
+      imageAsset: 'assets/images/cards/garage/freins_13.jpg',
+    ),
+    HeatCard(
+      id: 'gar_freins_24',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 4,
+      subtitle: 'Freins 2|4',
+      imageAsset: 'assets/images/cards/garage/freins_24.jpg',
+    ),
+    HeatCard(
+      id: 'gar_freins_15',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 5,
+      subtitle: 'Freins 1|5',
+      imageAsset: 'assets/images/cards/garage/freins_15.jpg',
+    ),
+    // SYSTÈME DE REFROIDISSEMENT (4)
+    HeatCard(
+      id: 'gar_refroidissement_1',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 1,
+      cooldownValue: 3,
+      subtitle: 'Refroidissement 1',
+      imageAsset: 'assets/images/cards/garage/refroidissement_1.jpg',
+    ),
+    HeatCard(
+      id: 'gar_refroidissement_3',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 3,
+      cooldownValue: 1,
+      subtitle: 'Refroidissement 3',
+      imageAsset: 'assets/images/cards/garage/refroidissement_3.jpg',
+    ),
+    HeatCard(
+      id: 'gar_refroidissement_4',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 4,
+      cooldownValue: 2,
+      scrapCount: 1,
+      subtitle: 'Refroidissement 4',
+      imageAsset: 'assets/images/cards/garage/refroidissement_4.jpg',
+    ),
+    HeatCard(
+      id: 'gar_refroidissement_6',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 6,
+      heatCost: 1,
+      cooldownValue: 2,
+      subtitle: 'Refroidissement 6',
+      imageAsset: 'assets/images/cards/garage/refroidissement_6.jpg',
+    ),
+    // PNEUS (6)
+    HeatCard(
+      id: 'gar_pneus_plus',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 2,
+      speedLimitAdjust: 1,
+      slipstreamBonus: 2,
+      cooldownValue: 1,
+      subtitle: 'Pneus +',
+      imageAsset: 'assets/images/cards/garage/pneus_plus.jpg',
+    ),
+    HeatCard(
+      id: 'gar_pneus_plusplus',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 4,
+      speedLimitAdjust: 2,
+      subtitle: 'Pneus ++',
+      imageAsset: 'assets/images/cards/garage/pneus_plusplus.jpg',
+    ),
+    HeatCard(
+      id: 'gar_pneus_2_orange',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 2,
+      speedLimitAdjust: 1,
+      scrapCount: 1,
+      subtitle: 'Pneus 2 (+1 Lim.)',
+      imageAsset: 'assets/images/cards/garage/pneus_2_orange.jpg',
+    ),
+    HeatCard(
+      id: 'gar_pneus_2_white',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 2,
+      speedLimitAdjust: -1,
+      cooldownValue: 3,
+      subtitle: 'Pneus 2 (Refr. 3)',
+      imageAsset: 'assets/images/cards/garage/pneus_2_white.jpg',
+    ),
+    HeatCard(
+      id: 'gar_pneus_1',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 1,
+      speedLimitAdjust: 1,
+      scrapCount: 1,
+      subtitle: 'Pneus 1 (+1 Lim.)',
+      imageAsset: 'assets/images/cards/garage/pneus_1.jpg',
+    ),
+    HeatCard(
+      id: 'gar_pneus_3',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 3,
+      speedLimitAdjust: -1,
+      cooldownValue: 2,
+      subtitle: 'Pneus 3 (Refr. 2)',
+      imageAsset: 'assets/images/cards/garage/pneus_3.jpg',
+    ),
+    // PÉDALE DES GAZ (5)
+    HeatCard(
+      id: 'gar_pedale_1_clean',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 1,
+      boostCount: 1,
+      scrapCount: 1,
+      subtitle: 'Pédale des Gaz 1',
+      imageAsset: 'assets/images/cards/garage/pedale_1_clean.jpg',
+    ),
+    HeatCard(
+      id: 'gar_pedale_1_dots',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 1,
+      boostCount: 1,
+      slipstreamBonus: 1,
+      subtitle: 'Pédale des Gaz 1+',
+      imageAsset: 'assets/images/cards/garage/pedale_1_dots.jpg',
+    ),
+    HeatCard(
+      id: 'gar_pedale_2',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 2,
+      boostCount: 1,
+      scrapCount: 1,
+      subtitle: 'Pédale des Gaz 2',
+      imageAsset: 'assets/images/cards/garage/pedale_2.jpg',
+    ),
+    HeatCard(
+      id: 'gar_pedale_3',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 3,
+      boostCount: 1,
+      scrapCount: 1,
+      subtitle: 'Pédale des Gaz 3',
+      imageAsset: 'assets/images/cards/garage/pedale_3.jpg',
+    ),
+    HeatCard(
+      id: 'gar_pedale_4',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 4,
+      heatCost: 1,
+      boostCount: 1,
+      cooldownValue: 1,
+      subtitle: 'Pédale des Gaz 4',
+      imageAsset: 'assets/images/cards/garage/pedale_4.jpg',
+    ),
+    // R.P.M. (6)
+    HeatCard(
+      id: 'gar_rpm_plus',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 2,
+      slipstreamBonus: 3,
+      subtitle: 'R.P.M. +',
+      imageAsset: 'assets/images/cards/garage/rpm_plus.jpg',
+    ),
+    HeatCard(
+      id: 'gar_rpm_1_red',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 1,
+      heatCost: 1,
+      slipstreamBonus: 3,
+      subtitle: 'R.P.M. 1 (+3 Asp.)',
+      imageAsset: 'assets/images/cards/garage/rpm_1_red.jpg',
+    ),
+    HeatCard(
+      id: 'gar_rpm_1_black',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 1,
+      slipstreamBonus: 2,
+      subtitle: 'R.P.M. 1 (+2 Asp.)',
+      imageAsset: 'assets/images/cards/garage/rpm_1_black.jpg',
+    ),
+    HeatCard(
+      id: 'gar_rpm_12',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 2,
+      slipstreamBonus: 1,
+      subtitle: 'R.P.M. 1|2',
+      imageAsset: 'assets/images/cards/garage/rpm_12.jpg',
+    ),
+    HeatCard(
+      id: 'gar_rpm_2',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 2,
+      slipstreamBonus: 2,
+      subtitle: 'R.P.M. 2',
+      imageAsset: 'assets/images/cards/garage/rpm_2.jpg',
+    ),
+    HeatCard(
+      id: 'gar_rpm_3',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 3,
+      slipstreamBonus: 2,
+      subtitle: 'R.P.M. 3',
+      imageAsset: 'assets/images/cards/garage/rpm_3.jpg',
+    ),
+    // TURBO COMPRESSEUR (2)
+    HeatCard(
+      id: 'gar_turbo_8',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 8,
+      heatCost: 1,
+      scrapCount: 6,
+      subtitle: 'Turbo Compresseur 8',
+      imageAsset: 'assets/images/cards/garage/turbo_8.jpg',
+    ),
+    HeatCard(
+      id: 'gar_turbo_7',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 7,
+      heatCost: 2,
+      cooldownValue: 2,
+      subtitle: 'Turbo Compresseur 7',
+      imageAsset: 'assets/images/cards/garage/turbo_7.jpg',
+    ),
+    // CARBURANT (2)
+    HeatCard(
+      id: 'gar_carburant_plus',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 2,
+      scrapCount: 2,
+      cooldownValue: 1,
+      subtitle: 'Carburant +',
+      imageAsset: 'assets/images/cards/garage/carburant_plus.jpg',
+    ),
+    HeatCard(
+      id: 'gar_carburant_2',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 2,
+      scrapCount: 2,
+      subtitle: 'Carburant 2',
+      imageAsset: 'assets/images/cards/garage/carburant_2.jpg',
+    ),
+    // 4 ROUES MOTRICES (4)
+    HeatCard(
+      id: 'gar_4rm_plus_cool',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 2,
+      cooldownValue: 3,
+      subtitle: '4 Roues Motrices +',
+      imageAsset: 'assets/images/cards/garage/4rm_plus_cool.jpg',
+    ),
+    HeatCard(
+      id: 'gar_4rm_plusplusplus',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 6,
+      subtitle: '4 Roues Motrices +++',
+      imageAsset: 'assets/images/cards/garage/4rm_plusplusplus.jpg',
+    ),
+    HeatCard(
+      id: 'gar_4rm_plus_boost',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 3,
+      boostCount: 1,
+      subtitle: '4 Roues Motrices (+1)',
+      imageAsset: 'assets/images/cards/garage/4rm_plus_boost.jpg',
+    ),
+    HeatCard(
+      id: 'gar_4rm_4plus',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 5,
+      subtitle: '4 Roues Motrices 4+',
+      imageAsset: 'assets/images/cards/garage/4rm_4plus.jpg',
+    ),
+    // AILERON (3)
+    HeatCard(
+      id: 'gar_aileron_3',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 3,
+      heatCost: 1,
+      scrapCount: 2,
+      speedLimitAdjust: 2,
+      subtitle: 'Aileron 3',
+      imageAsset: 'assets/images/cards/garage/aileron_3.jpg',
+    ),
+    HeatCard(
+      id: 'gar_aileron_4',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 4,
+      heatCost: 1,
+      scrapCount: 2,
+      speedLimitAdjust: 2,
+      subtitle: 'Aileron 4',
+      imageAsset: 'assets/images/cards/garage/aileron_4.jpg',
+    ),
+    HeatCard(
+      id: 'gar_aileron_6',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 6,
+      heatCost: 2,
+      speedLimitAdjust: 3,
+      subtitle: 'Aileron 6',
+      imageAsset: 'assets/images/cards/garage/aileron_6.jpg',
+    ),
+    // SUSPENSION (4)
+    HeatCard(
+      id: 'gar_suspension_1',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 1,
+      slipstreamBonus: 1,
+      hasRefresh: true,
+      subtitle: 'Suspension 1',
+      imageAsset: 'assets/images/cards/garage/suspension_1.jpg',
+    ),
+    HeatCard(
+      id: 'gar_suspension_2_blue',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 2,
+      cooldownValue: 1,
+      hasRefresh: true,
+      subtitle: 'Suspension 2 (Refr.)',
+      imageAsset: 'assets/images/cards/garage/suspension_2_blue.jpg',
+    ),
+    HeatCard(
+      id: 'gar_suspension_2_gold',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 2,
+      reduceStressValue: 1,
+      hasRefresh: true,
+      subtitle: 'Suspension 2 (Stress)',
+      imageAsset: 'assets/images/cards/garage/suspension_2_gold.jpg',
+    ),
+    HeatCard(
+      id: 'gar_suspension_4',
+      type: HeatCardType.upgradeSpeed,
+      speedValue: 4,
+      hasRefresh: true,
+      subtitle: 'Suspension 4',
+      imageAsset: 'assets/images/cards/garage/suspension_4.jpg',
+    ),
+  ];
 }
 
 /// Paquet de cartes Sponsor à usage unique (Presse + extensions Heavy Rain & Tunnel Vision).

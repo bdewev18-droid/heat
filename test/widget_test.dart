@@ -292,7 +292,15 @@ void main() {
     WidgetTester tester,
   ) async {
     final draftPool = createChampionshipDraftPool(1, Random(3));
-    expect(draftPool.length, createSponsorDeck().length * 2);
+    expect(draftPool.length, createGarageUpgradeDeck().length * 2);
+    expect(
+      draftPool.every(
+        (c) =>
+            c.imageAsset != null &&
+            c.imageAsset!.startsWith('assets/images/cards/garage/'),
+      ),
+      isTrue,
+    );
     expect(pointsForChampionshipRank(1), 9);
     expect(pointsForChampionshipRank(2), 6);
 

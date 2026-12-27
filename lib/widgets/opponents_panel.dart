@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/game_state.dart';
+import '../models/heat_card.dart';
 import '../models/shadow_bot.dart';
 import '../models/track_data.dart';
 import '../theme/heat_theme.dart';
@@ -229,6 +230,8 @@ class _CompactBotCockpit extends StatelessWidget {
                                           width: 38,
                                           height: 52,
                                           enabled: true,
+                                          cardColorKey:
+                                              cardColorKeyFromColor(bot.color),
                                         ),
                                       )
                                       .toList(),

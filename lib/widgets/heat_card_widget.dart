@@ -13,6 +13,7 @@ class HeatCardWidget extends StatelessWidget {
     this.selected = false,
     this.enabled = true,
     this.onTap,
+    this.cardColorKey = 'green',
   });
 
   final HeatCard card;
@@ -21,9 +22,11 @@ class HeatCardWidget extends StatelessWidget {
   final bool selected;
   final bool enabled;
   final VoidCallback? onTap;
+  final String cardColorKey;
 
   @override
   Widget build(BuildContext context) {
+    final assetPath = resolveCardImageAsset(card, colorKey: cardColorKey);
     return GestureDetector(
       onTap: enabled ? onTap : null,
       child: AnimatedContainer(
@@ -50,18 +53,59 @@ class HeatCardWidget extends StatelessWidget {
             ),
           ],
         ),
-        padding: const EdgeInsets.all(3.5),
+        padding: EdgeInsets.all(assetPath != null ? 2.0 : 3.5),
         child: Opacity(
           opacity: enabled || selected ? 1.0 : 0.52,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(6),
-            child: CustomPaint(
-              painter: _HeatCardArtPainter(card: card),
-              child: _buildCardOverlay(),
-            ),
+            child: assetPath != null
+                ? _buildPhotoCard(assetPath)
+                : CustomPaint(
+                    painter: _HeatCardArtPainter(card: card),
+                    child: _buildCardOverlay(),
+                  ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildPhotoCard(String assetPath) {
+    final fallback = CustomPaint(
+      painter: _HeatCardArtPainter(card: card),
+      child: _buildCardOverlay(),
+    );
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Image.asset(
+          assetPath,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+          errorBuilder: (context, error, stackTrace) => fallback,
+        ),
+        if (width <= 44 && !card.isHeat)
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.72),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                card.shortLabel,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w900,
+                  height: 1.05,
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -1203,6 +1247,7 @@ Future<void> showDiscardPileDialog(
                               width: 58,
                               height: 84,
                               enabled: true,
+                              cardColorKey: cardColorKeyFromColor(ownerColor),
                             ),
                           )
                           .toList(),

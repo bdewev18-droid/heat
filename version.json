@@ -1,6 +1,6 @@
 {
-  "version": "1.9.1",
-  "buildNumber": 11,
+  "version": "1.10.0",
+  "buildNumber": 12,
   "apkUrl": "https://github.com/bdewev18-droid/heat/releases/latest/download/app-release.apk",
-  "releaseNotes": "v1.9.1 (Build 11) : Recalage précis du tracé Japon (chicane Est, pont et boucles) et centrage/taille ajustée des voitures dans les cases."
+  "releaseNotes": "v1.10.0 (Build 12) : Visuels authentiques des 89 cartes du jeu de base (6 couleurs de pilotes + 46 cartes Amélioration Garage en Draft + carte Bonus R.P.M. 1)."
 }

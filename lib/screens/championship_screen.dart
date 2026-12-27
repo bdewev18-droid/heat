@@ -451,10 +451,10 @@ class _ChampionshipScreenState extends State<ChampionshipScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          HeatCardWidget(card: card, width: 64),
+                          HeatCardWidget(card: card, width: 78, height: 120),
                           const SizedBox(height: 3),
                           SizedBox(
-                            width: 72,
+                            width: 82,
                             child: Text(
                               card.displayName,
                               textAlign: TextAlign.center,

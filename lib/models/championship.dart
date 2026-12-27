@@ -189,20 +189,20 @@ class ChampionshipSeason {
   }
 }
 
-/// Pool de cartes Atelier / Sponsor disponibles en draft (avec doublons possibles
-/// comme demandé par l'utilisateur pour dupliquer les cartes possédées).
+/// Pool de cartes Atelier / Garage disponibles en draft (46 améliorations authentiques
+/// avec doublons possibles pour permettre de cumuler plusieurs exemplaires).
 List<HeatCard> createChampionshipDraftPool(int raceIndex, Random random) {
-  final baseSponsors = createSponsorDeck();
+  final garageCards = createGarageUpgradeDeck();
   final pool = <HeatCard>[];
   var counter = 0;
   // On duplique les cartes disponibles pour permettre de cumuler plusieurs exemplaires
   for (final copy in [1, 2]) {
-    for (final c in baseSponsors) {
+    for (final c in garageCards) {
       counter++;
       pool.add(
         HeatCard(
           id: 'draft_r${raceIndex}_c${copy}_$counter',
-          type: HeatCardType.upgradeSpeed,
+          type: c.type,
           speedValue: c.speedValue,
           heatCost: c.heatCost,
           slipstreamBonus: c.slipstreamBonus,
@@ -215,6 +215,7 @@ List<HeatCard> createChampionshipDraftPool(int raceIndex, Random random) {
           speedLimitAdjust: c.speedLimitAdjust,
           hasRefresh: c.hasRefresh,
           subtitle: c.subtitle,
+          imageAsset: c.imageAsset,
         ),
       );
     }

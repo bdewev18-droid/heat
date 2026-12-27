@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import '../models/game_state.dart';
+import '../models/heat_card.dart';
 import '../theme/heat_theme.dart';
 import 'heat_card_widget.dart';
 
@@ -458,6 +459,7 @@ class TurnStepperPanel extends StatelessWidget {
                           width: 48,
                           height: 68,
                           enabled: true,
+                          cardColorKey: cardColorKeyFromColor(outcome.botColor),
                         ),
                       ),
                     ],

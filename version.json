@@ -1,6 +1,6 @@
 {
-  "version": "1.10.0",
-  "buildNumber": 12,
+  "version": "1.10.1",
+  "buildNumber": 13,
   "apkUrl": "https://github.com/bdewev18-droid/heat/releases/latest/download/app-release.apk",
-  "releaseNotes": "v1.10.0 (Build 12) : Visuels authentiques des 89 cartes du jeu de base (6 couleurs de pilotes + 46 cartes Amélioration Garage en Draft + carte Bonus R.P.M. 1)."
+  "releaseNotes": "v1.10.1 (Build 13) : Cartes vertes 0-3 nettes sans reflet + 5 cartes Sponsor officielles avec leurs visuels photo authentiques."
 }

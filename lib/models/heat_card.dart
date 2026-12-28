@@ -686,14 +686,46 @@ List<HeatCard> createGarageUpgradeDeck() {
 /// Paquet de cartes Sponsor à usage unique (Presse + extensions Heavy Rain & Tunnel Vision).
 List<HeatCard> createSponsorDeck() {
   return [
+    // 5 cartes Sponsor officielles du jeu de base avec visuels photo authentiques
     const HeatCard(
       id: 'sp_fredo_cs',
       type: HeatCardType.sponsor,
       speedValue: 4,
-      cooldownValue: 1,
-      reduceStressValue: 1,
+      cooldownValue: 2,
       subtitle: 'FREDO & F.LLO',
+      imageAsset: 'assets/images/cards/sponsor/fredo_cs.jpg',
     ),
+    const HeatCard(
+      id: 'sp_lord_tb',
+      type: HeatCardType.sponsor,
+      speedValue: 6,
+      subtitle: 'LORD & Co. T.B.',
+      imageAsset: 'assets/images/cards/sponsor/lord_tb.jpg',
+    ),
+    const HeatCard(
+      id: 'sp_aperault_rpm',
+      type: HeatCardType.sponsor,
+      speedValue: 1,
+      slipstreamBonus: 2,
+      subtitle: 'APERAULT RPM Cie',
+      imageAsset: 'assets/images/cards/sponsor/aperault_rpm.jpg',
+    ),
+    const HeatCard(
+      id: 'sp_dramdo_brakes',
+      type: HeatCardType.sponsor,
+      speedValue: 4,
+      subtitle: 'DRAMDO BRAKES',
+      imageAsset: 'assets/images/cards/sponsor/dramdo_brakes.jpg',
+    ),
+    const HeatCard(
+      id: 'sp_de_angeli_wings',
+      type: HeatCardType.sponsor,
+      speedValue: 3,
+      speedLimitAdjust: 1,
+      subtitle: 'DE ANGELI WINGS Inc.',
+      imageAsset: 'assets/images/cards/sponsor/de_angeli_wings.jpg',
+    ),
+    // Cartes Sponsor des extensions (Heavy Rain & Tunnel Vision)
     const HeatCard(
       id: 'sp_mercury_air',
       type: HeatCardType.sponsor,
@@ -701,41 +733,14 @@ List<HeatCard> createSponsorDeck() {
       superCoolValue: 2,
       subtitle: 'E. MERCURY AIR',
     ),
-    HeatCard(
+    const HeatCard(
       id: 'sp_eole_wings',
       type: HeatCardType.sponsor,
       speedValue: 5,
       draftValue: 2,
       subtitle: 'EOLE WINGS',
     ),
-    HeatCard(
-      id: 'sp_apex_cooling',
-      type: HeatCardType.sponsor,
-      speedValue: 1,
-      cooldownValue: 2,
-      subtitle: 'APEX COOLING',
-    ),
-    HeatCard(
-      id: 'sp_nitro_oil',
-      type: HeatCardType.sponsor,
-      speedValue: 6,
-      subtitle: 'NITRO OIL',
-    ),
-    HeatCard(
-      id: 'sp_slipstream_co',
-      type: HeatCardType.sponsor,
-      speedValue: 3,
-      slipstreamBonus: 2,
-      subtitle: 'AERO STREAM',
-    ),
-    HeatCard(
-      id: 'sp_turbo_spark',
-      type: HeatCardType.sponsor,
-      speedValue: 4,
-      boostCount: 1,
-      subtitle: 'TURBO SPARK',
-    ),
-    HeatCard(
+    const HeatCard(
       id: 'sp_alpine_cryo',
       type: HeatCardType.sponsor,
       speedValue: 2,
@@ -743,43 +748,28 @@ List<HeatCard> createSponsorDeck() {
       cooldownValue: 1,
       subtitle: 'ALPINE CRYO',
     ),
-    HeatCard(
+    const HeatCard(
       id: 'sp_pyrenees_draft',
       type: HeatCardType.sponsor,
       speedValue: 3,
       draftValue: 3,
       subtitle: 'PYRENEES DRAFT',
     ),
-    HeatCard(
-      id: 'sp_monza_sprint',
-      type: HeatCardType.sponsor,
-      speedValue: 5,
-      cooldownValue: 1,
-      subtitle: 'MONZA SPRINT',
-    ),
-    HeatCard(
+    const HeatCard(
       id: 'sp_suzuka_rain',
       type: HeatCardType.sponsor,
       speedValue: 2,
       superCoolValue: 2,
       subtitle: 'SUZUKA CRYO',
     ),
-    HeatCard(
+    const HeatCard(
       id: 'sp_draft_aero',
       type: HeatCardType.sponsor,
       speedValue: 4,
       draftValue: 2,
       subtitle: 'VORTEX AERO',
     ),
-    HeatCard(
-      id: 'sp_zero_brake',
-      type: HeatCardType.sponsor,
-      speedValue: 0,
-      cooldownValue: 3,
-      speedLimitAdjust: 1,
-      subtitle: 'CARBON BRAKE',
-    ),
-    HeatCard(
+    const HeatCard(
       id: 'sp_body_safe',
       type: HeatCardType.sponsor,
       speedValue: 3,

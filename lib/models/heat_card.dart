@@ -725,6 +725,30 @@ List<HeatCard> createSponsorDeck() {
       subtitle: 'DE ANGELI WINGS Inc.',
       imageAsset: 'assets/images/cards/sponsor/de_angeli_wings.jpg',
     ),
+    const HeatCard(
+      id: 'sp_moquette_progrip',
+      type: HeatCardType.sponsor,
+      speedValue: 2,
+      boostCount: 1,
+      subtitle: 'MOQUETTE PROGRIP',
+      imageAsset: 'assets/images/cards/sponsor/moquette_progrip.jpg',
+    ),
+    const HeatCard(
+      id: 'sp_beewee_racecraft',
+      type: HeatCardType.sponsor,
+      speedValue: 4,
+      scrapCount: 2,
+      subtitle: 'BEEWEE RACECRAFT',
+      imageAsset: 'assets/images/cards/sponsor/beewee_racecraft.jpg',
+    ),
+    const HeatCard(
+      id: 'sp_noctie_motorsport',
+      type: HeatCardType.sponsor,
+      speedValue: 7,
+      speedLimitAdjust: -1,
+      subtitle: 'NOCTIE MOTORSPORT',
+      imageAsset: 'assets/images/cards/sponsor/noctie_motorsport.jpg',
+    ),
     // Cartes Sponsor des extensions (Heavy Rain & Tunnel Vision)
     const HeatCard(
       id: 'sp_mercury_air',

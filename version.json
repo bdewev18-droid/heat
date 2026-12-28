@@ -1,6 +1,6 @@
 {
-  "version": "1.10.1",
-  "buildNumber": 13,
+  "version": "1.10.2",
+  "buildNumber": 14,
   "apkUrl": "https://github.com/bdewev18-droid/heat/releases/latest/download/app-release.apk",
-  "releaseNotes": "v1.10.1 (Build 13) : Cartes vertes 0-3 nettes sans reflet + 5 cartes Sponsor officielles avec leurs visuels photo authentiques."
+  "releaseNotes": "v1.10.2 (Build 14) : Ajout de 3 nouvelles cartes Sponsor officielles avec visuels photo authentiques (Moquette Progrip, Beewee Racecraft, Noctie Motorsport)."
 }

@@ -199,25 +199,7 @@ List<HeatCard> createChampionshipDraftPool(int raceIndex, Random random) {
   for (final copy in [1, 2]) {
     for (final c in garageCards) {
       counter++;
-      pool.add(
-        HeatCard(
-          id: 'draft_r${raceIndex}_c${copy}_$counter',
-          type: c.type,
-          speedValue: c.speedValue,
-          heatCost: c.heatCost,
-          slipstreamBonus: c.slipstreamBonus,
-          cooldownValue: c.cooldownValue,
-          boostCount: c.boostCount,
-          superCoolValue: c.superCoolValue,
-          draftValue: c.draftValue,
-          reduceStressValue: c.reduceStressValue,
-          scrapCount: c.scrapCount,
-          speedLimitAdjust: c.speedLimitAdjust,
-          hasRefresh: c.hasRefresh,
-          subtitle: c.subtitle,
-          imageAsset: c.imageAsset,
-        ),
-      );
+      pool.add(c.copyWith(id: 'draft_r${raceIndex}_c${copy}_$counter'));
     }
   }
   pool.shuffle(random);

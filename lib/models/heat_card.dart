@@ -22,12 +22,50 @@ enum HeatCardType {
   heat,
 }
 
+/// Représente un symbole de règle d'une carte Amélioration / Sponsor / Bonus.
+class CardRuleSymbol {
+  const CardRuleSymbol({
+    required this.name,
+    required this.badge,
+    required this.description,
+    required this.isMandatory,
+  });
+
+  final String name;
+  final String badge;
+  final String description;
+  final bool isMandatory;
+}
+
+/// Fiche complète des règles d'une carte (catégorie, vitesse, symboles obligatoires & optionnels).
+class CardRuleExplanation {
+  const CardRuleExplanation({
+    required this.title,
+    required this.categoryName,
+    required this.categoryDescription,
+    required this.speedSummary,
+    required this.speedRuleDetail,
+    required this.mandatorySymbols,
+    required this.optionalSymbols,
+  });
+
+  final String title;
+  final String categoryName;
+  final String categoryDescription;
+  final String speedSummary;
+  final String speedRuleDetail;
+  final List<CardRuleSymbol> mandatorySymbols;
+  final List<CardRuleSymbol> optionalSymbols;
+}
+
 /// Représente une carte du paquet joueur.
 class HeatCard {
   const HeatCard({
     required this.id,
     required this.type,
     this.speedValue,
+    this.speedChoices = const [],
+    this.boostFlipCount = 0,
     this.isStartingUpgrade = false,
     this.heatCost = 0,
     this.slipstreamBonus = 0,
@@ -37,8 +75,11 @@ class HeatCard {
     this.draftValue = 0,
     this.reduceStressValue = 0,
     this.scrapCount = 0,
+    this.salvageValue = 0,
     this.speedLimitAdjust = 0,
     this.hasRefresh = false,
+    this.hasDirectPlay = false,
+    this.hasAcceleration = false,
     this.subtitle,
     this.imageAsset,
   });
@@ -46,22 +87,29 @@ class HeatCard {
   final String id;
   final HeatCardType type;
 
-  /// Valeur de vitesse (1..4 pour basic, 0 ou 5 pour upgradeSpeed, 1 pour bonus, 0..6 pour sponsor).
+  /// Valeur de vitesse fixe (1..4 pour basic, 0..8 pour upgrade/bonus/sponsor).
+  /// Peut être null si la carte n'a que des symboles (+) ou des choix multiples.
   final int? speedValue;
+
+  /// Valeurs de vitesse au choix pendant l'étape 3 (ex. Freins 1|2|3|4, 1|3, 2|4, 1|5, R.P.M. 1|2).
+  final List<int> speedChoices;
+
+  /// Nombre de symboles (+) sur la carte : retourne une carte Vitesse de base (1-4) par (+), comme le Stress.
+  final int boostFlipCount;
 
   /// Indique si la carte porte les chevrons d'amélioration de départ.
   final bool isStartingUpgrade;
 
-  /// Coût en Heat (Moteur → Défausse) pour jouer cette carte.
+  /// Symbole obligatoire Surchauffe # (Étape 5) : # Heat du Moteur → Défausse.
   final int heatCost;
 
-  /// Bonus d'aspiration supplémentaire (en plus des +2 du jeu de base).
+  /// Symbole optionnel Aspiration améliorée +# (Étape 6) : augmente l'aspiration de #.
   final int slipstreamBonus;
 
-  /// Symbole Refroidissement (Étape 5).
+  /// Symbole optionnel Refroidissement # (Étape 5) : jusqu'à # Heat Main → Moteur.
   final int cooldownValue;
 
-  /// Symbole Boost gratuit (Étape 5).
+  /// Symbole Boost gratuit (extensions / Sponsor).
   final int boostCount;
 
   /// Symbole Super Cool # (Heavy Rain, Étape 5) : renvoie jusqu'à # Heat de la défausse vers le moteur.
@@ -70,17 +118,26 @@ class HeatCard {
   /// Symbole Draft # (Tunnel Vision, Étape 5) : avance jusqu'à # cases libres derrière une voiture.
   final int draftValue;
 
-  /// Symbole Réduire Stress # (Étape 5) : défausse jusqu'à # cartes Stress de sa main.
+  /// Symbole optionnel Réduction du stress # (Étape 5) : défausse jusqu'à # cartes Stress de sa main.
   final int reduceStressValue;
 
-  /// Symbole Épurer / Scrap # (obligatoire, Étape 5) : défausse # cartes du haut de la pioche.
+  /// Symbole obligatoire Rebuts # (Étape 5) : défausse les # premières cartes du paquet.
   final int scrapCount;
 
-  /// Symbole Ajuster Limite ±# (obligatoire, Étape 7) : modifie la limite de vitesse des virages ce tour.
+  /// Symbole optionnel Sauvetage # (Étape 5) : choisit jusqu'à # cartes de la défausse et les mélange dans le paquet.
+  final int salvageValue;
+
+  /// Symbole obligatoire Vitesse limite modifiée ±# (Étape 7) : modifie la limite de vitesse des virages ce tour.
   final int speedLimitAdjust;
 
-  /// Symbole Rafraîchir / Refresh (optionnel, Étape 5) : remet la carte sur le haut de la pioche.
+  /// Symbole optionnel Récupération (fin d'Étape 5) : remet la carte sur le dessus du paquet.
   final bool hasRefresh;
+
+  /// Symbole optionnel Jeu direct (Étape 5) : peut être jouée directement depuis la main pendant l'étape Réaction.
+  final bool hasDirectPlay;
+
+  /// Symbole optionnel Accélération (Étape 5) : +1 vitesse par carte retournée cette manche (Amélioration, Stress ou Boost).
+  final bool hasAcceleration;
 
   /// Nom / sous-titre (ex. nom de Sponsor ou carte Amélioration Garage).
   final String? subtitle;
@@ -93,6 +150,13 @@ class HeatCard {
   bool get isSponsor => type == HeatCardType.sponsor;
   bool get isHeat => type == HeatCardType.heat;
   bool get isStress => type == HeatCardType.stress;
+  bool get hasSpeedChoices => speedChoices.isNotEmpty;
+
+  /// Indique si c'est une carte Amélioration, Bonus ou Sponsor (éligible à la fiche d'info règles au clic).
+  bool get isUpgradeOrSpecial =>
+      type == HeatCardType.upgradeSpeed ||
+      type == HeatCardType.bonus ||
+      type == HeatCardType.sponsor;
 
   /// Règle p. 6 : on ne peut jamais choisir de défausser une carte Stress ou Heat.
   bool get canDiscard => !isStress && !isHeat;
@@ -101,13 +165,27 @@ class HeatCard {
   /// (sauf en cas de main encombrée / Cluttered Hand).
   bool get canPlayNormally => !isHeat;
 
+  String get speedExpression {
+    if (speedChoices.isNotEmpty) {
+      return speedChoices.join('|');
+    }
+    final plus = '+' * boostFlipCount;
+    if (speedValue != null && boostFlipCount > 0) {
+      return '$speedValue$plus';
+    }
+    if (boostFlipCount > 0) {
+      return plus;
+    }
+    return '${speedValue ?? 0}';
+  }
+
   String get shortLabel {
     switch (type) {
       case HeatCardType.basic:
       case HeatCardType.upgradeSpeed:
       case HeatCardType.bonus:
       case HeatCardType.sponsor:
-        return '${speedValue ?? 0}';
+        return speedExpression;
       case HeatCardType.stress:
         return '+';
       case HeatCardType.heat:
@@ -121,11 +199,11 @@ class HeatCard {
         return 'Vitesse $speedValue';
       case HeatCardType.upgradeSpeed:
         if (subtitle != null && subtitle!.isNotEmpty) {
-          return '$subtitle (${speedValue ?? '+'})';
+          return subtitle!;
         }
-        return 'Amélioration ${speedValue ?? '+'}';
+        return 'Amélioration $speedExpression';
       case HeatCardType.bonus:
-        return 'Bonus Blanche $speedValue (🔥$heatCost, +$slipstreamBonus Asp.)';
+        return 'Bonus Blanche $speedExpression (🔥$heatCost, +$slipstreamBonus Asp.)';
       case HeatCardType.sponsor:
         final effects = <String>[
           if (cooldownValue > 0) '❄️+$cooldownValue',
@@ -134,13 +212,16 @@ class HeatCard {
           if (slipstreamBonus > 0) '+$slipstreamBonus Asp.',
           if (boostCount > 0) 'Boost',
           if (reduceStressValue > 0) '-$reduceStressValue Stress',
-          if (scrapCount > 0) 'Épurer $scrapCount',
+          if (scrapCount > 0) 'Rebuts $scrapCount',
+          if (salvageValue > 0) 'Sauvetage $salvageValue',
           if (speedLimitAdjust != 0)
             'Lim ${speedLimitAdjust > 0 ? "+$speedLimitAdjust" : "$speedLimitAdjust"}',
-          if (hasRefresh) 'Refresh',
+          if (hasRefresh) 'Récupération',
+          if (hasDirectPlay) 'Jeu direct',
+          if (hasAcceleration) 'Accélération',
         ];
         final fx = effects.isEmpty ? '' : ' (${effects.join(', ')})';
-        return 'Sponsor ${subtitle ?? ''} ${speedValue ?? 0}$fx'.trim();
+        return 'Sponsor ${subtitle ?? ''} $speedExpression$fx'.trim();
       case HeatCardType.stress:
         return 'Stress (+)';
       case HeatCardType.heat:
@@ -148,10 +229,256 @@ class HeatCard {
     }
   }
 
+  HeatCard copyWith({String? id}) => HeatCard(
+        id: id ?? this.id,
+        type: type,
+        speedValue: speedValue,
+        speedChoices: speedChoices,
+        boostFlipCount: boostFlipCount,
+        isStartingUpgrade: isStartingUpgrade,
+        heatCost: heatCost,
+        slipstreamBonus: slipstreamBonus,
+        cooldownValue: cooldownValue,
+        boostCount: boostCount,
+        superCoolValue: superCoolValue,
+        draftValue: draftValue,
+        reduceStressValue: reduceStressValue,
+        scrapCount: scrapCount,
+        salvageValue: salvageValue,
+        speedLimitAdjust: speedLimitAdjust,
+        hasRefresh: hasRefresh,
+        hasDirectPlay: hasDirectPlay,
+        hasAcceleration: hasAcceleration,
+        subtitle: subtitle,
+        imageAsset: imageAsset,
+      );
+
+  /// Retourne l'explication complète de la carte selon les Règles Avancées (p. 3, 4, 10, 12).
+  CardRuleExplanation get ruleExplanation {
+    final lowerSub = (subtitle ?? '').toLowerCase();
+
+    // Catégorie (p. 3 des Règles Avancées)
+    String catName = 'Amélioration';
+    String catDesc =
+        'Carte Amélioration du module Atelier qui personnalise votre voiture.';
+    if (isSponsor) {
+      catName = 'Carte Sponsor (Usage unique)';
+      catDesc =
+          'Amélioration spéciale utilisable une seule fois : retirée du jeu à la fin de la manche où elle est jouée (p. 10).';
+    } else if (isBonus) {
+      catName = 'Carte Bonus (R.P.M.)';
+      catDesc =
+          'Un moteur puissant permet à votre voiture de réagir plus rapidement et de dépasser plus facilement (p. 3).';
+    } else if (isStartingUpgrade) {
+      catName = 'Amélioration de départ';
+      catDesc = 'Carte Amélioration fixe de départ (ne compte pas comme carte Vitesse de base lors d\'un +).';
+    } else if (lowerSub.contains('4 roues')) {
+      catName = '4 roues motrices';
+      catDesc =
+          'Potentiel de vitesse ou de refroidissement élevé, mais réduit le contrôle en utilisant le même système (+) que les cartes Stress (p. 3).';
+    } else if (lowerSub.contains('frein')) {
+      catName = 'Freins';
+      catDesc =
+          'Vous propose de choisir entre plusieurs valeurs de vitesse selon la situation lors de l\'étape Révélation et déplacement (p. 3).';
+    } else if (lowerSub.contains('refroidissement')) {
+      catName = 'Système de refroidissement';
+      catDesc =
+          'Conduite plus stable et plus propre : cartes spécialisées dans le refroidissement du moteur (p. 3).';
+    } else if (lowerSub.contains('carrosserie')) {
+      catName = 'Carrosserie';
+      catDesc =
+          'Voiture plus sûre et mieux équilibrée : permet de défausser des cartes Stress de votre main (p. 3).';
+    } else if (lowerSub.contains('r.p.m')) {
+      catName = 'R.P.M.';
+      catDesc =
+          'Accélère plus facilement pour vous faufiler et doubler grâce à une Aspiration améliorée (p. 3).';
+    } else if (lowerSub.contains('pneu')) {
+      catName = 'Pneus';
+      catDesc =
+          'Question d\'adhérence : permet d\'aller plus vite dans les virages ou de sacrifier l\'adhérence pour beaucoup de refroidissement (p. 3).';
+    } else if (lowerSub.contains('aileron')) {
+      catName = 'Aileron';
+      catDesc =
+          'Fournit de l\'appui pour rouler plus vite dans les virages, mais peu fiable et nécessite du Heat (p. 3).';
+    } else if (lowerSub.contains('turbo')) {
+      catName = 'Turbocompresseur';
+      catDesc =
+          'Les valeurs de vitesse les plus élevées, mais nécessite l\'utilisation de Heat (p. 3).';
+    } else if (lowerSub.contains('carburant')) {
+      catName = 'Carburant';
+      catDesc =
+          'Cartes « illégales » de supercarburant permettant le Sauvetage de cartes depuis votre défausse (p. 3).';
+    } else if (lowerSub.contains('pédale')) {
+      catName = 'Pédale des gaz';
+      catDesc =
+          'Réagit plus rapidement à l\'accélérateur : peut être jouée directement depuis la main en Jeu direct (p. 3).';
+    } else if (lowerSub.contains('suspension')) {
+      catName = 'Suspension';
+      catDesc =
+          'Conduite plus souple : grâce à la Récupération, ces cartes peuvent être rejouées manche après manche (p. 3).';
+    }
+
+    // Vitesse (Étape 3 : Révélation et déplacement, p. 4)
+    String speedSummary;
+    String speedDetail;
+    if (speedChoices.isNotEmpty) {
+      speedSummary = 'Choix de vitesse : ${speedChoices.join(' | ')}';
+      speedDetail =
+          'Pendant l\'étape 3 (Révélation et déplacement), après avoir résolu les éventuels symboles (+), choisissez l\'une de ces valeurs pour votre vitesse.';
+    } else if (speedValue != null && boostFlipCount > 0) {
+      speedSummary = 'Vitesse $speedValue + ${'+' * boostFlipCount} ($boostFlipCount Boost)';
+      speedDetail =
+          'Ajoute $speedValue à votre vitesse, puis retournez des cartes de votre paquet jusqu\'à révéler $boostFlipCount carte(s) Vitesse de base (1 à 4), comme pour le Stress.';
+    } else if (boostFlipCount > 0) {
+      speedSummary = 'Boost ${'+' * boostFlipCount} ($boostFlipCount carte${boostFlipCount > 1 ? 's' : ''} retournée${boostFlipCount > 1 ? 's' : ''})';
+      speedDetail =
+          'Pendant l\'étape 3, pour chaque symbole (+), retournez des cartes de votre paquet jusqu\'à révéler une carte Vitesse de base (1 à 4) et ajoutez sa valeur à votre vitesse (procédure Stress).';
+    } else {
+      speedSummary = 'Vitesse fixe : ${speedValue ?? 0}';
+      speedDetail =
+          'Ajoute ${speedValue ?? 0} à votre vitesse lors de l\'étape 3 (Révélation et déplacement).';
+    }
+
+    // Symboles obligatoires (!) — p. 4 & 12
+    final mandatory = <CardRuleSymbol>[
+      if (heatCost > 0)
+        CardRuleSymbol(
+          name: 'Surchauffe ($heatCost)',
+          badge: '🔥 $heatCost !',
+          description:
+              'Prenez $heatCost carte${heatCost > 1 ? 's' : ''} Heat de votre Moteur et placez-${heatCost > 1 ? 'les' : 'la'} sur votre défausse.',
+          isMandatory: true,
+        ),
+      if (scrapCount > 0)
+        CardRuleSymbol(
+          name: 'Rebuts ($scrapCount)',
+          badge: '🗑️ $scrapCount !',
+          description:
+              'Prenez les $scrapCount première${scrapCount > 1 ? 's' : ''} carte${scrapCount > 1 ? 's' : ''} de votre paquet et placez-${scrapCount > 1 ? 'les' : 'la'} dans votre défausse (Étape 5).',
+          isMandatory: true,
+        ),
+      if (speedLimitAdjust != 0)
+        CardRuleSymbol(
+          name:
+              'Vitesse limite modifiée (${speedLimitAdjust > 0 ? '+$speedLimitAdjust' : '$speedLimitAdjust'})',
+          badge:
+              '🏁 ${speedLimitAdjust > 0 ? '+$speedLimitAdjust' : '$speedLimitAdjust'} !',
+          description: speedLimitAdjust > 0
+              ? 'La vitesse limite des virages que vous franchissez pendant cette manche est augmentée de +$speedLimitAdjust pour vous (vous pouvez aller plus vite).'
+              : 'La vitesse limite des virages que vous franchissez pendant cette manche est réduite de $speedLimitAdjust pour vous (vous devez aller moins vite).',
+          isMandatory: true,
+        ),
+      if (isSponsor)
+        const CardRuleSymbol(
+          name: 'Usage unique',
+          badge: '❌ !',
+          description:
+              'Pendant l\'étape 8 (Défausse), retirez cette carte du jeu au lieu de la défausser.',
+          isMandatory: true,
+        ),
+    ];
+
+    // Symboles optionnels — p. 4 & 12
+    final optional = <CardRuleSymbol>[
+      if (cooldownValue > 0)
+        CardRuleSymbol(
+          name: 'Refroidissement ($cooldownValue)',
+          badge: '❄️ $cooldownValue',
+          description:
+              'Prenez jusqu\'à $cooldownValue carte${cooldownValue > 1 ? 's' : ''} Heat dans votre main et remettez-${cooldownValue > 1 ? 'les' : 'la'} sur votre Moteur (Étape 5).',
+          isMandatory: false,
+        ),
+      if (slipstreamBonus > 0)
+        CardRuleSymbol(
+          name: 'Aspiration améliorée (+$slipstreamBonus)',
+          badge: '⏩ +$slipstreamBonus',
+          description:
+              'Si vous choisissez d\'utiliser l\'Aspiration lors de l\'étape 6, les 2 cases habituelles peuvent être augmentées de $slipstreamBonus.',
+          isMandatory: false,
+        ),
+      if (reduceStressValue > 0)
+        CardRuleSymbol(
+          name: 'Réduction du stress ($reduceStressValue)',
+          badge: '🛡️ -$reduceStressValue Stress',
+          description:
+              'Vous pouvez immédiatement prendre jusqu\'à $reduceStressValue carte${reduceStressValue > 1 ? 's' : ''} Stress dans votre main et ${reduceStressValue > 1 ? 'les' : 'la'} placer dans votre défausse (Étape 5).',
+          isMandatory: false,
+        ),
+      if (hasRefresh)
+        const CardRuleSymbol(
+          name: 'Récupération',
+          badge: '🔄 Pioche',
+          description:
+              'Vous pouvez placer cette carte sur le dessus de votre paquet à la fin de l\'étape 5 (Réaction).',
+          isMandatory: false,
+        ),
+      if (salvageValue > 0)
+        CardRuleSymbol(
+          name: 'Sauvetage ($salvageValue)',
+          badge: '👁️ Sauvetage $salvageValue',
+          description:
+              'Vous pouvez regarder votre défausse et y choisir jusqu\'à $salvageValue carte${salvageValue > 1 ? 's' : ''}. Mélangez ces cartes dans votre paquet (Étape 5).',
+          isMandatory: false,
+        ),
+      if (hasDirectPlay)
+        const CardRuleSymbol(
+          name: 'Jeu direct',
+          badge: '✋ Jeu direct',
+          description:
+              'Pendant l\'étape 5 (Réaction), vous pouvez jouer cette carte directement depuis votre main. Elle s\'applique comme si vous l\'aviez jouée normalement (valeur et symboles).',
+          isMandatory: false,
+        ),
+      if (hasAcceleration)
+        const CardRuleSymbol(
+          name: 'Accélération (+1 / carte retournée)',
+          badge: '⚡ +1/carte',
+          description:
+              'Vous pouvez augmenter votre vitesse d\'un point pour chaque carte que vous avez retournée pendant cette manche (Amélioration, Stress ou Boost). Si vous appliquez cet effet, vous devez le faire pour toutes les cartes retournées (Étape 5).',
+          isMandatory: false,
+        ),
+      if (superCoolValue > 0)
+        CardRuleSymbol(
+          name: 'Super Cool ($superCoolValue)',
+          badge: '🟣 SC $superCoolValue',
+          description:
+              'Renvoie jusqu\'à $superCoolValue carte${superCoolValue > 1 ? 's' : ''} Heat de votre défausse directement sur votre Moteur (Étape 5).',
+          isMandatory: false,
+        ),
+      if (draftValue > 0)
+        CardRuleSymbol(
+          name: 'Draft ($draftValue)',
+          badge: '⬆️ Draft $draftValue',
+          description:
+              'Avance jusqu\'à $draftValue cases libres pour vous placer juste derrière une voiture (ne compte pas dans la vitesse en virage, Étape 5).',
+          isMandatory: false,
+        ),
+      if (boostCount > 0)
+        const CardRuleSymbol(
+          name: 'Boost',
+          badge: '⚡ Boost',
+          description:
+              'Permet un boost supplémentaire en retournant une carte Vitesse de base de votre paquet.',
+          isMandatory: false,
+        ),
+    ];
+
+    return CardRuleExplanation(
+      title: subtitle ?? displayName,
+      categoryName: catName,
+      categoryDescription: catDesc,
+      speedSummary: speedSummary,
+      speedRuleDetail: speedDetail,
+      mandatorySymbols: mandatory,
+      optionalSymbols: optional,
+    );
+  }
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'type': type.name,
         'speedValue': speedValue,
+        'speedChoices': speedChoices,
+        'boostFlipCount': boostFlipCount,
         'isStartingUpgrade': isStartingUpgrade,
         'heatCost': heatCost,
         'slipstreamBonus': slipstreamBonus,
@@ -161,8 +488,11 @@ class HeatCard {
         'draftValue': draftValue,
         'reduceStressValue': reduceStressValue,
         'scrapCount': scrapCount,
+        'salvageValue': salvageValue,
         'speedLimitAdjust': speedLimitAdjust,
         'hasRefresh': hasRefresh,
+        'hasDirectPlay': hasDirectPlay,
+        'hasAcceleration': hasAcceleration,
         'subtitle': subtitle,
         'imageAsset': imageAsset,
       };
@@ -177,6 +507,10 @@ class HeatCard {
       id: json['id'] as String? ?? 'card',
       type: parsedType,
       speedValue: json['speedValue'] as int?,
+      speedChoices: (json['speedChoices'] as List<dynamic>? ?? const [])
+          .map((e) => (e as num).toInt())
+          .toList(),
+      boostFlipCount: json['boostFlipCount'] as int? ?? 0,
       isStartingUpgrade: json['isStartingUpgrade'] as bool? ?? false,
       heatCost: json['heatCost'] as int? ?? 0,
       slipstreamBonus: json['slipstreamBonus'] as int? ?? 0,
@@ -186,8 +520,11 @@ class HeatCard {
       draftValue: json['draftValue'] as int? ?? 0,
       reduceStressValue: json['reduceStressValue'] as int? ?? 0,
       scrapCount: json['scrapCount'] as int? ?? 0,
+      salvageValue: json['salvageValue'] as int? ?? 0,
       speedLimitAdjust: json['speedLimitAdjust'] as int? ?? 0,
       hasRefresh: json['hasRefresh'] as bool? ?? false,
+      hasDirectPlay: json['hasDirectPlay'] as bool? ?? false,
+      hasAcceleration: json['hasAcceleration'] as bool? ?? false,
       subtitle: json['subtitle'] as String?,
       imageAsset: json['imageAsset'] as String?,
     );
@@ -300,7 +637,7 @@ List<HeatCard> createGarageUpgradeDeck() {
       speedValue: 2,
       reduceStressValue: 1,
       cooldownValue: 1,
-      scrapCount: 1,
+      scrapCount: 2,
       subtitle: 'Carrosserie 2 (Refr.)',
       imageAsset: 'assets/images/cards/garage/carrosserie_2_cool.jpg',
     ),
@@ -333,7 +670,7 @@ List<HeatCard> createGarageUpgradeDeck() {
     HeatCard(
       id: 'gar_freins_1234',
       type: HeatCardType.upgradeSpeed,
-      speedValue: 4,
+      speedChoices: [1, 2, 3, 4],
       heatCost: 1,
       subtitle: 'Freins 1|2|3|4',
       imageAsset: 'assets/images/cards/garage/freins_1234.jpg',
@@ -341,21 +678,21 @@ List<HeatCard> createGarageUpgradeDeck() {
     HeatCard(
       id: 'gar_freins_13',
       type: HeatCardType.upgradeSpeed,
-      speedValue: 3,
+      speedChoices: [1, 3],
       subtitle: 'Freins 1|3',
       imageAsset: 'assets/images/cards/garage/freins_13.jpg',
     ),
     HeatCard(
       id: 'gar_freins_24',
       type: HeatCardType.upgradeSpeed,
-      speedValue: 4,
+      speedChoices: [2, 4],
       subtitle: 'Freins 2|4',
       imageAsset: 'assets/images/cards/garage/freins_24.jpg',
     ),
     HeatCard(
       id: 'gar_freins_15',
       type: HeatCardType.upgradeSpeed,
-      speedValue: 5,
+      speedChoices: [1, 5],
       subtitle: 'Freins 1|5',
       imageAsset: 'assets/images/cards/garage/freins_15.jpg',
     ),
@@ -381,7 +718,7 @@ List<HeatCard> createGarageUpgradeDeck() {
       type: HeatCardType.upgradeSpeed,
       speedValue: 4,
       cooldownValue: 2,
-      scrapCount: 1,
+      scrapCount: 2,
       subtitle: 'Refroidissement 4',
       imageAsset: 'assets/images/cards/garage/refroidissement_4.jpg',
     ),
@@ -398,7 +735,7 @@ List<HeatCard> createGarageUpgradeDeck() {
     HeatCard(
       id: 'gar_pneus_plus',
       type: HeatCardType.upgradeSpeed,
-      speedValue: 2,
+      boostFlipCount: 1,
       speedLimitAdjust: 1,
       slipstreamBonus: 2,
       cooldownValue: 1,
@@ -408,7 +745,7 @@ List<HeatCard> createGarageUpgradeDeck() {
     HeatCard(
       id: 'gar_pneus_plusplus',
       type: HeatCardType.upgradeSpeed,
-      speedValue: 4,
+      boostFlipCount: 2,
       speedLimitAdjust: 2,
       subtitle: 'Pneus ++',
       imageAsset: 'assets/images/cards/garage/pneus_plusplus.jpg',
@@ -418,7 +755,7 @@ List<HeatCard> createGarageUpgradeDeck() {
       type: HeatCardType.upgradeSpeed,
       speedValue: 2,
       speedLimitAdjust: 1,
-      scrapCount: 1,
+      scrapCount: 2,
       subtitle: 'Pneus 2 (+1 Lim.)',
       imageAsset: 'assets/images/cards/garage/pneus_2_orange.jpg',
     ),
@@ -454,7 +791,7 @@ List<HeatCard> createGarageUpgradeDeck() {
       id: 'gar_pedale_1_clean',
       type: HeatCardType.upgradeSpeed,
       speedValue: 1,
-      boostCount: 1,
+      hasDirectPlay: true,
       scrapCount: 1,
       subtitle: 'Pédale des Gaz 1',
       imageAsset: 'assets/images/cards/garage/pedale_1_clean.jpg',
@@ -463,17 +800,18 @@ List<HeatCard> createGarageUpgradeDeck() {
       id: 'gar_pedale_1_dots',
       type: HeatCardType.upgradeSpeed,
       speedValue: 1,
-      boostCount: 1,
-      slipstreamBonus: 1,
-      subtitle: 'Pédale des Gaz 1+',
+      hasDirectPlay: true,
+      hasAcceleration: true,
+      scrapCount: 1,
+      subtitle: 'Pédale des Gaz 1 (Accél.)',
       imageAsset: 'assets/images/cards/garage/pedale_1_dots.jpg',
     ),
     HeatCard(
       id: 'gar_pedale_2',
       type: HeatCardType.upgradeSpeed,
       speedValue: 2,
-      boostCount: 1,
-      scrapCount: 1,
+      hasDirectPlay: true,
+      scrapCount: 2,
       subtitle: 'Pédale des Gaz 2',
       imageAsset: 'assets/images/cards/garage/pedale_2.jpg',
     ),
@@ -481,8 +819,8 @@ List<HeatCard> createGarageUpgradeDeck() {
       id: 'gar_pedale_3',
       type: HeatCardType.upgradeSpeed,
       speedValue: 3,
-      boostCount: 1,
-      scrapCount: 1,
+      hasDirectPlay: true,
+      scrapCount: 3,
       subtitle: 'Pédale des Gaz 3',
       imageAsset: 'assets/images/cards/garage/pedale_3.jpg',
     ),
@@ -491,7 +829,7 @@ List<HeatCard> createGarageUpgradeDeck() {
       type: HeatCardType.upgradeSpeed,
       speedValue: 4,
       heatCost: 1,
-      boostCount: 1,
+      hasDirectPlay: true,
       cooldownValue: 1,
       subtitle: 'Pédale des Gaz 4',
       imageAsset: 'assets/images/cards/garage/pedale_4.jpg',
@@ -500,7 +838,7 @@ List<HeatCard> createGarageUpgradeDeck() {
     HeatCard(
       id: 'gar_rpm_plus',
       type: HeatCardType.upgradeSpeed,
-      speedValue: 2,
+      boostFlipCount: 1,
       slipstreamBonus: 3,
       subtitle: 'R.P.M. +',
       imageAsset: 'assets/images/cards/garage/rpm_plus.jpg',
@@ -525,7 +863,7 @@ List<HeatCard> createGarageUpgradeDeck() {
     HeatCard(
       id: 'gar_rpm_12',
       type: HeatCardType.upgradeSpeed,
-      speedValue: 2,
+      speedChoices: [1, 2],
       slipstreamBonus: 1,
       subtitle: 'R.P.M. 1|2',
       imageAsset: 'assets/images/cards/garage/rpm_12.jpg',
@@ -569,8 +907,8 @@ List<HeatCard> createGarageUpgradeDeck() {
     HeatCard(
       id: 'gar_carburant_plus',
       type: HeatCardType.upgradeSpeed,
-      speedValue: 2,
-      scrapCount: 2,
+      boostFlipCount: 1,
+      salvageValue: 2,
       cooldownValue: 1,
       subtitle: 'Carburant +',
       imageAsset: 'assets/images/cards/garage/carburant_plus.jpg',
@@ -579,7 +917,7 @@ List<HeatCard> createGarageUpgradeDeck() {
       id: 'gar_carburant_2',
       type: HeatCardType.upgradeSpeed,
       speedValue: 2,
-      scrapCount: 2,
+      salvageValue: 2,
       subtitle: 'Carburant 2',
       imageAsset: 'assets/images/cards/garage/carburant_2.jpg',
     ),
@@ -587,30 +925,31 @@ List<HeatCard> createGarageUpgradeDeck() {
     HeatCard(
       id: 'gar_4rm_plus_cool',
       type: HeatCardType.upgradeSpeed,
-      speedValue: 2,
+      boostFlipCount: 1,
       cooldownValue: 3,
-      subtitle: '4 Roues Motrices +',
+      subtitle: '4 Roues Motrices + (Refr.)',
       imageAsset: 'assets/images/cards/garage/4rm_plus_cool.jpg',
     ),
     HeatCard(
       id: 'gar_4rm_plusplusplus',
       type: HeatCardType.upgradeSpeed,
-      speedValue: 6,
+      boostFlipCount: 3,
       subtitle: '4 Roues Motrices +++',
       imageAsset: 'assets/images/cards/garage/4rm_plusplusplus.jpg',
     ),
     HeatCard(
       id: 'gar_4rm_plus_boost',
       type: HeatCardType.upgradeSpeed,
-      speedValue: 3,
-      boostCount: 1,
-      subtitle: '4 Roues Motrices (+1)',
+      boostFlipCount: 1,
+      hasAcceleration: true,
+      subtitle: '4 Roues Motrices + (Accél.)',
       imageAsset: 'assets/images/cards/garage/4rm_plus_boost.jpg',
     ),
     HeatCard(
       id: 'gar_4rm_4plus',
       type: HeatCardType.upgradeSpeed,
-      speedValue: 5,
+      speedValue: 4,
+      boostFlipCount: 1,
       subtitle: '4 Roues Motrices 4+',
       imageAsset: 'assets/images/cards/garage/4rm_4plus.jpg',
     ),
@@ -713,7 +1052,7 @@ List<HeatCard> createSponsorDeck() {
     const HeatCard(
       id: 'sp_dramdo_brakes',
       type: HeatCardType.sponsor,
-      speedValue: 4,
+      speedChoices: [1, 2, 3, 4],
       subtitle: 'DRAMDO BRAKES',
       imageAsset: 'assets/images/cards/sponsor/dramdo_brakes.jpg',
     ),
@@ -729,7 +1068,7 @@ List<HeatCard> createSponsorDeck() {
       id: 'sp_moquette_progrip',
       type: HeatCardType.sponsor,
       speedValue: 2,
-      boostCount: 1,
+      hasDirectPlay: true,
       subtitle: 'MOQUETTE PROGRIP',
       imageAsset: 'assets/images/cards/sponsor/moquette_progrip.jpg',
     ),
@@ -737,7 +1076,7 @@ List<HeatCard> createSponsorDeck() {
       id: 'sp_beewee_racecraft',
       type: HeatCardType.sponsor,
       speedValue: 4,
-      scrapCount: 2,
+      salvageValue: 2,
       subtitle: 'BEEWEE RACECRAFT',
       imageAsset: 'assets/images/cards/sponsor/beewee_racecraft.jpg',
     ),

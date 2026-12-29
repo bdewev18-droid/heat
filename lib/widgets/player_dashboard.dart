@@ -22,10 +22,10 @@ class PlayerDashboard extends StatelessWidget {
         _buildCockpitMat(context),
         if (controller.playArea.isNotEmpty) ...[
           const SizedBox(height: 10),
-          _buildPlayArea(),
+          _buildPlayArea(context),
         ],
         const SizedBox(height: 10),
-        _buildHandSection(),
+        _buildHandSection(context),
         const SizedBox(height: 10),
         _buildEventLog(),
       ],
@@ -358,7 +358,7 @@ class PlayerDashboard extends StatelessWidget {
     );
   }
 
-  Widget _buildPlayArea() {
+  Widget _buildPlayArea(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
@@ -409,6 +409,9 @@ class PlayerDashboard extends StatelessWidget {
                     width: 60,
                     height: 86,
                     enabled: true,
+                    onTap: card.isUpgradeOrSpecial
+                        ? () => showCardRuleInfoDialog(context, card)
+                        : null,
                   ),
                 )
                 .toList(),
@@ -418,16 +421,16 @@ class PlayerDashboard extends StatelessWidget {
     );
   }
 
-  Widget _buildHandSection() {
+  Widget _buildHandSection(BuildContext context) {
     final step = controller.step;
     final hint = switch (step) {
       RoundStep.playCards =>
-        'Sélectionne ${controller.gear} carte(s) à jouer',
+        'Sélectionne ${controller.gear} carte(s) à jouer (clic sur amélioration = infos règles)',
       RoundStep.react when controller.remainingCooldowns > 0 =>
-        'Clique sur une carte Heat pour la refroidir (${controller.remainingCooldowns} restant)',
+        'Clique sur une carte Heat pour la refroidir (${controller.remainingCooldowns} restant) ou sur une amélioration pour ses règles',
       RoundStep.discard =>
         'Clique sur les cartes à défausser (hors Stress/Heat)',
-      _ => 'Main du pilote',
+      _ => 'Main du pilote (clic sur une amélioration pour voir ses règles)',
     };
 
     return Container(
@@ -490,6 +493,60 @@ class PlayerDashboard extends StatelessWidget {
                     step == RoundStep.discard && !card.canDiscard;
                 final showSelectedDiscard =
                     step == RoundStep.discard && selected;
+                final isUpgradeInfoClickable =
+                    card.isUpgradeOrSpecial && step != RoundStep.discard;
+
+                VoidCallback? handleTap;
+                if (step == RoundStep.discard) {
+                  handleTap = interactive
+                      ? () => controller.onHandCardTapped(card)
+                      : null;
+                } else if (isUpgradeInfoClickable) {
+                  handleTap = () {
+                    if (step == RoundStep.playCards) {
+                      String? hintText;
+                      if (!interactive) {
+                        if (card.heatCost > 0 &&
+                            controller.engineHeat.length < card.heatCost) {
+                          hintText =
+                              'Pas assez de Heat dans le moteur (coût : ${card.heatCost} Heat).';
+                        } else {
+                          hintText =
+                              'Tu as déjà sélectionné ${controller.gear} carte(s) pour ce rapport.';
+                        }
+                      }
+                      showCardRuleInfoDialog(
+                        context,
+                        card,
+                        actionLabel: interactive
+                            ? (selected
+                                ? 'Retirer de la sélection'
+                                : 'Sélectionner pour jouer')
+                            : null,
+                        actionColor:
+                            selected ? HeatColors.heatOrange : HeatColors.trackGreen,
+                        onAction: interactive
+                            ? () => controller.onHandCardTapped(card)
+                            : null,
+                        statusHint: hintText,
+                      );
+                    } else if (step == RoundStep.react &&
+                        controller.canDirectPlayCard(card)) {
+                      showCardRuleInfoDialog(
+                        context,
+                        card,
+                        actionLabel:
+                            'Jouer en Jeu direct${card.heatCost > 0 ? ' (-${card.heatCost}🔥)' : ''}',
+                        actionColor: HeatColors.navyHeader,
+                        onAction: () => controller.playDirectCard(card),
+                      );
+                    } else {
+                      showCardRuleInfoDialog(context, card);
+                    }
+                  };
+                } else if (interactive) {
+                  handleTap = () => controller.onHandCardTapped(card);
+                }
 
                 return Stack(
                   clipBehavior: Clip.none,
@@ -500,12 +557,11 @@ class PlayerDashboard extends StatelessWidget {
                       height: 102,
                       selected: selected || highlightCooldown,
                       enabled: interactive ||
+                          isUpgradeInfoClickable ||
                           (step != RoundStep.playCards &&
                               step != RoundStep.discard &&
                               step != RoundStep.react),
-                      onTap: interactive
-                          ? () => controller.onHandCardTapped(card)
-                          : null,
+                      onTap: handleTap,
                     ),
                     if (highlightCooldown)
                       Positioned(
@@ -753,6 +809,9 @@ class _RecapEntryCard extends StatelessWidget {
                             width: 38,
                             height: 54,
                             enabled: true,
+                            onTap: c.isUpgradeOrSpecial
+                                ? () => showCardRuleInfoDialog(context, c)
+                                : null,
                           ),
                         )
                         .toList(),

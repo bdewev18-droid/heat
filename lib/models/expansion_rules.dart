@@ -272,17 +272,22 @@ class TrackWeatherSetup {
     );
   }
 
-  int effectiveSpeedLimit(TrackCorner corner) {
+  /// Delta de limite de vitesse imposé par le jeton État de la piste sur ce virage (+1, -1 ou 0).
+  int cornerSpeedLimitDelta(TrackCorner corner) {
     final token = cornerTokens[corner.id];
-    if (token == null) return corner.speedLimit;
+    if (token == null) return 0;
     switch (token.type) {
       case RoadConditionType.speedPlusOne:
-        return corner.speedLimit + 1;
+        return 1;
       case RoadConditionType.speedMinusOne:
-        return max(1, corner.speedLimit - 1);
+        return -1;
       default:
-        return corner.speedLimit;
+        return 0;
     }
+  }
+
+  int effectiveSpeedLimit(TrackCorner corner) {
+    return max(0, corner.speedLimit + cornerSpeedLimitDelta(corner));
   }
 
   /// Coût Heat supplémentaire (Surchauffe / Overheat) si vitesse > limite du virage.

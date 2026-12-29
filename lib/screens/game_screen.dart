@@ -428,6 +428,11 @@ class _GameScreenState extends State<GameScreen> {
   Widget _buildNextCornerAndWeatherBar() {
     final nextInfo = _controller.nextCornerInfo;
     final corner = nextInfo.corner;
+    final crossedThisTurn = (!_controller.cornersResolved &&
+            _controller.step.number >= RoundStep.revealAndMove.number &&
+            _controller.step.number <= RoundStep.checkCorner.number)
+        ? _controller.crossedCornersThisTurn
+        : const <CrossedCornerEvent>[];
     final weather = _controller.weatherSetup.weather;
     final currentSectorToken = _controller.enableWeatherAndPress
         ? _controller.weatherSetup
@@ -445,12 +450,57 @@ class _GameScreenState extends State<GameScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (crossedThisTurn.isNotEmpty) ...[
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text(
+                  '⚠️ Virage(s) franchi(s) ce tour (à vérifier en Étape 7) :',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 11.5,
+                    color: HeatColors.heatRed,
+                  ),
+                ),
+                for (final ev in crossedThisTurn) ...[
+                  Builder(
+                    builder: (_) {
+                      final effLim =
+                          _controller.effectiveCornerSpeedLimit(ev.corner);
+                      final modSum =
+                          _controller.cornerModifierSummary(ev.corner);
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: HeatColors.heatRed.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: HeatColors.heatRed),
+                        ),
+                        child: Text(
+                          '${ev.corner.name} : Limite $effLim${modSum != null ? ' ($modSum)' : ''}',
+                          style: const TextStyle(
+                            color: HeatColors.heatRed,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 11,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 6),
+          ],
           if (corner != null) ...[
             Builder(
               builder: (context) {
-                final effLimit = _controller.enableWeatherAndPress
-                    ? _controller.weatherSetup.effectiveSpeedLimit(corner)
-                    : corner.speedLimit;
+                final effLimit = _controller.effectiveCornerSpeedLimit(corner);
                 final cornerToken = _controller.enableWeatherAndPress
                     ? _controller.weatherSetup.cornerTokens[corner.id]
                     : null;

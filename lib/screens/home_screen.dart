@@ -296,6 +296,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         width: 46,
                         height: 64,
                         enabled: true,
+                        onTap: () => showCardRuleInfoDialog(
+                          context,
+                          createWhiteSlipstreamBonusCard(),
+                        ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(

@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:heat/main.dart';
 import 'package:heat/models/championship.dart';
@@ -10,6 +11,8 @@ import 'package:heat/models/track_data.dart';
 import 'package:heat/services/race_history_service.dart';
 import 'package:heat/services/race_save_service.dart';
 import 'package:heat/theme/heat_theme.dart';
+import 'package:heat/widgets/heat_card_widget.dart';
+import 'package:heat/widgets/player_dashboard.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -341,5 +344,239 @@ void main() {
     expect(restored.gear, 2);
     expect(restored.step, RoundStep.playCards);
     expect(restored.hand.length, controller.hand.length);
+  });
+
+  test('Advanced upgrade rules: speedChoices, boostFlipCount, scrap, salvage, directPlay, acceleration, refresh', () {
+    final deck = createGarageUpgradeDeck();
+    final freins = deck.firstWhere((c) => c.id == 'gar_freins_1234');
+    final pedaleAcc = deck.firstWhere((c) => c.id == 'gar_pedale_1_dots');
+    final carburant = deck.firstWhere((c) => c.id == 'gar_carburant_2');
+    final fourRm = deck.firstWhere((c) => c.id == 'gar_4rm_4plus');
+    final suspension = deck.firstWhere((c) => c.id == 'gar_suspension_4');
+
+    // Vérification des métadonnées et règles expliquées
+    expect(freins.speedChoices, [1, 2, 3, 4]);
+    expect(freins.heatCost, 1);
+    expect(pedaleAcc.hasDirectPlay, isTrue);
+    expect(pedaleAcc.hasAcceleration, isTrue);
+    expect(pedaleAcc.scrapCount, 1);
+    expect(carburant.salvageValue, 2);
+    expect(fourRm.speedValue, 4);
+    expect(fourRm.boostFlipCount, 1);
+    expect(suspension.hasRefresh, isTrue);
+    expect(pedaleAcc.ruleExplanation.mandatorySymbols, isNotEmpty);
+    expect(pedaleAcc.ruleExplanation.optionalSymbols.length, 2);
+
+    // Scénario complet : jouer Freins 1|2|3|4 (choix) + 4RM 4+ (boostFlip) + Carburant 2 (sauvetage)
+    // avec Pédale des Gaz 1 (Accél.) en main pour Jeu direct + Accélération + Rebuts
+    final customCards = [
+      freins,
+      fourRm,
+      carburant,
+      pedaleAcc,
+      suspension,
+    ];
+    final controller = HeatGameController(
+      playerCount: 1,
+      enableWeatherAndPress: false,
+      initialExtraDeckCards: customCards,
+      random: Random(1),
+    );
+
+    // Vérifier qu'on peut jouer une carte à choix multiple (Freins) si on la pioche ou via un contrôleur dédié
+    final choiceCtrl = HeatGameController(
+      playerCount: 1,
+      enableWeatherAndPress: false,
+      initialExtraDeckCards: List.generate(12, (i) => freins.copyWith(id: 'f_$i')),
+      random: Random(2),
+    );
+    choiceCtrl.confirmShiftGear();
+    final fCard = choiceCtrl.hand.firstWhere((c) => c.hasSpeedChoices);
+    choiceCtrl.onHandCardTapped(fCard);
+    choiceCtrl.confirmPlayCards();
+    expect(choiceCtrl.step, RoundStep.revealAndMove);
+    expect(choiceCtrl.pendingSpeedChoiceCards.length, 1);
+    expect(choiceCtrl.pendingStepsToMove, 0);
+
+    choiceCtrl.selectSpeedChoice(fCard.id, 3);
+    expect(choiceCtrl.pendingSpeedChoiceCards, isEmpty);
+    expect(choiceCtrl.turnSpeed, 3);
+    expect(choiceCtrl.pendingStepsToMove, 3);
+
+    // Scénario Jeu direct + Rebuts obligatoire + Accélération + Sauvetage
+    final reactCtrl = HeatGameController(
+      playerCount: 1,
+      enableWeatherAndPress: false,
+      initialExtraDeckCards: [
+        ...List.generate(6, (i) => fourRm.copyWith(id: 'rm_$i')),
+        ...List.generate(6, (i) => pedaleAcc.copyWith(id: 'ped_$i')),
+        ...List.generate(6, (i) => carburant.copyWith(id: 'carb_$i')),
+      ],
+      random: Random(5),
+    );
+    reactCtrl.selectTargetGear(2);
+    reactCtrl.confirmShiftGear();
+    final rmCard = reactCtrl.hand.firstWhere((c) => c.boostFlipCount > 0);
+    final carbCard = reactCtrl.hand.firstWhere((c) => c.salvageValue > 0);
+    reactCtrl.onHandCardTapped(rmCard);
+    reactCtrl.onHandCardTapped(carbCard);
+    reactCtrl.confirmPlayCards();
+    expect(reactCtrl.flippedCardsThisRound, greaterThanOrEqualTo(1));
+    reactCtrl.autoFinishMovement();
+    reactCtrl.proceedFromRevealAndMove();
+    expect(reactCtrl.step, RoundStep.react);
+
+    // Jeu direct de Pédale des Gaz 1 (Accél.) depuis la main
+    final directCard = reactCtrl.directPlayableCardsInHand.first;
+    final speedBeforeDirect = reactCtrl.turnSpeed;
+    reactCtrl.playDirectCard(directCard);
+    expect(reactCtrl.turnSpeed, speedBeforeDirect + 1);
+    expect(reactCtrl.hasPendingScrap, isTrue);
+
+    // Finir le pas de Jeu direct
+    reactCtrl.autoFinishMovement();
+
+    // Rebuts obligatoire bloque le passage à l'étape 6
+    reactCtrl.proceedFromReact();
+    expect(reactCtrl.step, RoundStep.react);
+
+    // Appliquer Rebuts
+    final discardBeforeScrap = reactCtrl.discardPile.length;
+    reactCtrl.applyScrap();
+    expect(reactCtrl.hasPendingScrap, isFalse);
+    expect(reactCtrl.discardPile.length, discardBeforeScrap + 1);
+
+    // Accélération (+1 par carte retournée cette manche)
+    expect(reactCtrl.canUseAcceleration, isTrue);
+    final speedBeforeAcc = reactCtrl.turnSpeed;
+    final flipped = reactCtrl.flippedCardsThisRound;
+    reactCtrl.activateAcceleration();
+    expect(reactCtrl.turnSpeed, speedBeforeAcc + flipped);
+    reactCtrl.autoFinishMovement();
+
+    // Sauvetage (Défausse → Pioche)
+    expect(reactCtrl.canUseSalvage, isTrue);
+    final salvageTarget = reactCtrl.discardPile.first.id;
+    final drawBeforeSalvage = reactCtrl.drawPile.length;
+    reactCtrl.useSalvage([salvageTarget]);
+    expect(reactCtrl.drawPile.length, drawBeforeSalvage + 1);
+
+    // Maintenant on peut passer à l'étape 6
+    reactCtrl.proceedFromReact();
+    expect(reactCtrl.step, RoundStep.slipstream);
+    expect(controller.track.id, 'deutschland');
+  });
+
+  testWidgets('Clicking upgrade card shows rules info outside discard, but toggles discard in Step 8', (
+    WidgetTester tester,
+  ) async {
+    final controller = HeatGameController(
+      playerCount: 1,
+      includeBonusCards: true,
+      enableWeatherAndPress: false,
+      random: Random(11),
+    );
+
+    // S'assurer que la carte Bonus est dans la main
+    if (!controller.hand.any((c) => c.isBonus)) {
+      // Déclencher un tour ou utiliser une carte garantie dans la main
+    }
+    final bonusCtrl = HeatGameController(
+      playerCount: 1,
+      enableWeatherAndPress: false,
+      initialExtraDeckCards: List.generate(
+        15,
+        (i) => createWhiteSlipstreamBonusCard().copyWith(id: 'b_$i'),
+      ),
+      random: Random(1),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: bonusCtrl,
+              builder: (context, _) => PlayerDashboard(controller: bonusCtrl),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // En Étape 1 (hors défausse), cliquer sur une carte upgrade ouvre la fiche règles
+    final upgradeInHand = bonusCtrl.hand.firstWhere((c) => c.isUpgradeOrSpecial);
+    final cardFinder = find.byWidgetPredicate(
+      (w) => w is HeatCardWidget && w.card.id == upgradeInHand.id,
+    );
+    expect(cardFinder, findsOneWidget);
+
+    await tester.ensureVisible(cardFinder);
+    await tester.tap(cardFinder);
+    await tester.pumpAndSettle();
+
+    expect(find.text('SYMBOLES OBLIGATOIRES (!)'), findsOneWidget);
+    expect(find.textContaining('Aspiration améliorée'), findsOneWidget);
+
+    // Fermer la fiche règles
+    await tester.tap(find.text('Fermer'));
+    await tester.pumpAndSettle();
+    expect(find.text('SYMBOLES OBLIGATOIRES (!)'), findsNothing);
+
+    // Avancer jusqu'à l'Étape 8 (Défausser)
+    bonusCtrl.confirmShiftGear();
+    final playable = bonusCtrl.hand.firstWhere((c) => c.canPlayNormally);
+    bonusCtrl.onHandCardTapped(playable);
+    bonusCtrl.confirmPlayCards();
+    bonusCtrl.autoFinishMovement();
+    bonusCtrl.proceedFromRevealAndMove();
+    bonusCtrl.proceedFromReact();
+    bonusCtrl.proceedFromSlipstream();
+    bonusCtrl.resolveCornersAndProceed();
+    bonusCtrl.resolveCornersAndProceed();
+    expect(bonusCtrl.step, RoundStep.discard);
+    await tester.pumpAndSettle();
+
+    // En Étape 8 (Défausser), cliquer sur une carte upgrade la sélectionne pour défausser SANS ouvrir la fiche règles
+    final upgradeToDiscard =
+        bonusCtrl.hand.firstWhere((c) => c.isUpgradeOrSpecial);
+    final discardCardFinder = find.byWidgetPredicate(
+      (w) => w is HeatCardWidget && w.card.id == upgradeToDiscard.id,
+    );
+    await tester.ensureVisible(discardCardFinder);
+    await tester.tap(discardCardFinder);
+    await tester.pumpAndSettle();
+
+    expect(find.text('SYMBOLES OBLIGATOIRES (!)'), findsNothing);
+    expect(bonusCtrl.selectedCardIds.contains(upgradeToDiscard.id), isTrue);
+    expect(controller.step, RoundStep.shiftGears);
+  });
+
+  test('Corner -1/+1 road condition tokens are respected in final Step 7 calculation', () {
+    // Trouver une graine qui place un jeton -1 sur le Virage 1 de Deutschland
+    Random? minusSeed;
+    for (var seed = 0; seed < 200; seed++) {
+      final setup = TrackWeatherSetup.generate(TrackCatalog.deutschland, Random(seed));
+      if (setup.cornerTokens[1]?.type == RoadConditionType.speedMinusOne) {
+        minusSeed = Random(seed);
+        break;
+      }
+    }
+    expect(minusSeed, isNotNull);
+
+    final ctrl = HeatGameController(
+      track: TrackCatalog.deutschland,
+      playerCount: 1,
+      enableWeatherAndPress: true,
+      random: minusSeed,
+    );
+    final corner1 = TrackCatalog.deutschland.corners.first;
+    expect(
+      ctrl.weatherSetup.cornerTokens[corner1.id]?.type,
+      RoadConditionType.speedMinusOne,
+    );
+    expect(ctrl.effectiveCornerSpeedLimit(corner1), corner1.speedLimit - 1);
+    expect(ctrl.cornerModifierSummary(corner1), contains('-1 État piste'));
   });
 }

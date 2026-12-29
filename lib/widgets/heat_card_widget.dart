@@ -1248,6 +1248,14 @@ Future<void> showDiscardPileDialog(
                               height: 84,
                               enabled: true,
                               cardColorKey: cardColorKeyFromColor(ownerColor),
+                              onTap: c.isUpgradeOrSpecial
+                                  ? () => showCardRuleInfoDialog(
+                                        ctx,
+                                        c,
+                                        cardColorKey:
+                                            cardColorKeyFromColor(ownerColor),
+                                      )
+                                  : null,
                             ),
                           )
                           .toList(),
@@ -1264,4 +1272,293 @@ Future<void> showDiscardPileDialog(
       ],
     ),
   );
+}
+
+/// Fiche détaillée d'une carte Amélioration / Bonus / Sponsor en lien avec les Règles Avancées.
+Future<void> showCardRuleInfoDialog(
+  BuildContext context,
+  HeatCard card, {
+  String cardColorKey = 'green',
+  String? actionLabel,
+  VoidCallback? onAction,
+  Color? actionColor,
+  String? statusHint,
+}) {
+  final info = card.ruleExplanation;
+  return showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: HeatColors.paperCard,
+      contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      titlePadding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+      title: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: HeatColors.navyHeader,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: HeatColors.heatGold, width: 1.2),
+            ),
+            child: Text(
+              info.categoryName.toUpperCase(),
+              style: const TextStyle(
+                color: HeatColors.heatGold,
+                fontSize: 10,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 0.7,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              info.title,
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w900,
+                color: HeatColors.navyHeader,
+              ),
+            ),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Aperçu grand format + Résumé catégorie & vitesse
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  HeatCardWidget(
+                    card: card,
+                    width: 96,
+                    height: 140,
+                    enabled: true,
+                    cardColorKey: cardColorKey,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: HeatColors.navyHeader.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: HeatColors.navyHeader.withValues(alpha: 0.25),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '🏁 ${info.speedSummary}',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: HeatColors.navyHeader,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                info.speedRuleDetail,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: HeatColors.inkDark,
+                                  height: 1.3,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          info.categoryDescription,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontStyle: FontStyle.italic,
+                            color: HeatColors.inkMuted,
+                            height: 1.3,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+
+              if (info.mandatorySymbols.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                const Text(
+                  'SYMBOLES OBLIGATOIRES (!)',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.8,
+                    color: HeatColors.heatRed,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                ...info.mandatorySymbols.map(
+                  (sym) => _CardRuleSymbolTile(symbol: sym),
+                ),
+              ],
+
+              if (info.optionalSymbols.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                const Text(
+                  'SYMBOLES OPTIONNELS (ÉTAPE RÉACTION / ASPIRATION)',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.8,
+                    color: HeatColors.cooldownBlue,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                ...info.optionalSymbols.map(
+                  (sym) => _CardRuleSymbolTile(symbol: sym),
+                ),
+              ],
+
+              if (info.mandatorySymbols.isEmpty &&
+                  info.optionalSymbols.isEmpty) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: HeatColors.paperCream,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: HeatColors.paperBorder),
+                  ),
+                  child: const Text(
+                    'Aucun symbole supplémentaire : seul son effet de vitesse s\'applique pendant l\'étape 3 (Révélation et déplacement).',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: HeatColors.inkMuted,
+                    ),
+                  ),
+                ),
+              ],
+
+              if (statusHint != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: HeatColors.heatOrange.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: HeatColors.heatOrange),
+                  ),
+                  child: Text(
+                    statusHint,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: HeatColors.inkDark,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('Fermer'),
+        ),
+        if (actionLabel != null && onAction != null)
+          ElevatedButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              onAction();
+            },
+            style: actionColor != null
+                ? ElevatedButton.styleFrom(backgroundColor: actionColor)
+                : null,
+            child: Text(actionLabel),
+          ),
+      ],
+    ),
+  );
+}
+
+class _CardRuleSymbolTile extends StatelessWidget {
+  const _CardRuleSymbolTile({required this.symbol});
+
+  final CardRuleSymbol symbol;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent =
+        symbol.isMandatory ? HeatColors.heatRed : HeatColors.cooldownBlue;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: accent.withValues(alpha: 0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: accent,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  symbol.badge,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  symbol.name,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                    color: accent,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            symbol.description,
+            style: const TextStyle(
+              fontSize: 11.5,
+              color: HeatColors.inkDark,
+              height: 1.3,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

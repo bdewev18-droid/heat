@@ -49,19 +49,25 @@ class TurnOrderEntry {
 class CornerCheckResult {
   const CornerCheckResult({
     required this.corner,
+    required this.effectiveLimit,
     required this.speed,
     required this.heatRequired,
     required this.heatPaid,
     required this.spunOut,
     required this.stressTaken,
+    this.overheatExtra = 0,
+    this.modifierSummary,
   });
 
   final TrackCorner corner;
+  final int effectiveLimit;
   final int speed;
   final int heatRequired;
   final int heatPaid;
   final bool spunOut;
   final int stressTaken;
+  final int overheatExtra;
+  final String? modifierSummary;
 }
 
 /// Entrée structurée du récapitulatif des actions (cartes jouées, levier de
@@ -140,6 +146,15 @@ class _GameSnapshot {
     required this.boostUsed,
     required this.slipstreamUsed,
     required this.cooldownsUsed,
+    required this.superCoolUsed,
+    required this.draftUsed,
+    required this.reduceStressUsed,
+    required this.flippedCardsThisRound,
+    required this.chosenSpeedByCardId,
+    required this.scrapResolvedCount,
+    required this.salvageUsed,
+    required this.accelerationUsedCount,
+    required this.declinedRefreshCardIds,
     required this.cornersResolved,
     required this.lastCornerResults,
     required this.lastHeatNotice,
@@ -189,6 +204,15 @@ class _GameSnapshot {
   final bool boostUsed;
   final bool slipstreamUsed;
   final int cooldownsUsed;
+  final int superCoolUsed;
+  final int draftUsed;
+  final int reduceStressUsed;
+  final int flippedCardsThisRound;
+  final Map<String, int> chosenSpeedByCardId;
+  final int scrapResolvedCount;
+  final int salvageUsed;
+  final int accelerationUsedCount;
+  final Set<String> declinedRefreshCardIds;
   final bool cornersResolved;
   final List<CornerCheckResult> lastCornerResults;
   final String? lastHeatNotice;
@@ -315,6 +339,12 @@ class HeatGameController extends ChangeNotifier {
   int _superCoolUsed = 0;
   int _draftUsed = 0;
   int _reduceStressUsed = 0;
+  int _flippedCardsThisRound = 0;
+  Map<String, int> _chosenSpeedByCardId = {};
+  int _scrapResolvedCount = 0;
+  int _salvageUsed = 0;
+  int _accelerationUsedCount = 0;
+  Set<String> _declinedRefreshCardIds = {};
   bool _cornersResolved = false;
   List<CornerCheckResult> _lastCornerResults = const [];
 
@@ -591,6 +621,113 @@ class HeatGameController extends ChangeNotifier {
       _pendingStepsToMove == 0 &&
       draftLandingProgress != null;
 
+  /// Nombre de cartes retournées cette manche (Stress, Amélioration + ou Boost).
+  int get flippedCardsThisRound => _flippedCardsThisRound;
+
+  /// Cartes à choix multiple de vitesse (ex: Freins 1|2|3|4) en attente d'un choix en Étape 3.
+  List<HeatCard> get pendingSpeedChoiceCards => _playArea
+      .where(
+        (c) => c.hasSpeedChoices && !_chosenSpeedByCardId.containsKey(c.id),
+      )
+      .toList();
+
+  Map<String, int> get chosenSpeedByCardId =>
+      Map.unmodifiable(_chosenSpeedByCardId);
+
+  /// Rebuts (obligatoire, Étape 5) : # premières cartes de la pioche → défausse.
+  int get totalScrapRequired =>
+      _playArea.fold<int>(0, (s, c) => s + c.scrapCount);
+
+  int get pendingScrapCount => max(0, totalScrapRequired - _scrapResolvedCount);
+
+  bool get hasPendingScrap =>
+      _step == RoundStep.react && pendingScrapCount > 0;
+
+  /// Sauvetage (optionnel, Étape 5) : jusqu'à # cartes de la défausse → mélangées dans la pioche.
+  int get salvageAvailable =>
+      _playArea.fold<int>(0, (s, c) => s + c.salvageValue);
+
+  int get remainingSalvage => max(0, salvageAvailable - _salvageUsed);
+
+  bool get canUseSalvage =>
+      _step == RoundStep.react &&
+      remainingSalvage > 0 &&
+      _discardPile.isNotEmpty;
+
+  /// Jeu direct (optionnel, Étape 5) : cartes jouables directement depuis la main.
+  List<HeatCard> get directPlayableCardsInHand {
+    if (_step != RoundStep.react || _pendingStepsToMove > 0) return const [];
+    return _hand
+        .where((c) => c.hasDirectPlay && _engineHeat.length >= c.heatCost)
+        .toList();
+  }
+
+  bool canDirectPlayCard(HeatCard card) =>
+      _step == RoundStep.react &&
+      _pendingStepsToMove == 0 &&
+      card.hasDirectPlay &&
+      _hand.any((c) => c.id == card.id) &&
+      _engineHeat.length >= card.heatCost;
+
+  /// Accélération (optionnel, Étape 5) : +1 vitesse par carte retournée cette manche.
+  int get accelerationCardsCount =>
+      _playArea.where((c) => c.hasAcceleration).length;
+
+  int get remainingAccelerationUses =>
+      max(0, accelerationCardsCount - _accelerationUsedCount);
+
+  bool get canUseAcceleration =>
+      _step == RoundStep.react &&
+      _pendingStepsToMove == 0 &&
+      remainingAccelerationUses > 0 &&
+      _flippedCardsThisRound > 0;
+
+  /// Récupération (optionnel, fin d'Étape 5) : replacer les cartes concernées sur la pioche.
+  List<HeatCard> get refreshablePlayedCards =>
+      _playArea.where((c) => c.hasRefresh).toList();
+
+  bool isRefreshEnabledFor(String cardId) =>
+      !_declinedRefreshCardIds.contains(cardId);
+
+  /// Ajustement total de la limite de vitesse des virages apporté par les cartes jouées.
+  int get cardSpeedLimitAdjust =>
+      _playArea.fold<int>(0, (sum, c) => sum + c.speedLimitAdjust);
+
+  /// Limite de vitesse effective d'un virage pour le joueur (virage + état piste + cartes jouées).
+  int effectiveCornerSpeedLimit(TrackCorner corner) {
+    final tokenDelta = _enableWeatherAndPress
+        ? _weatherSetup.cornerSpeedLimitDelta(corner)
+        : 0;
+    return max(0, corner.speedLimit + tokenDelta + cardSpeedLimitAdjust);
+  }
+
+  /// Coût Heat supplémentaire (Virage dangereux 🔥+1) si la vitesse dépasse la limite effective.
+  int cornerOverheatExtra(TrackCorner corner) {
+    if (!_enableWeatherAndPress) return 0;
+    return _weatherSetup.overheatExtraHeat(corner);
+  }
+
+  /// Résumé lisible des modificateurs appliqués à un virage (ex: "base 4, -1 État piste, +1 Cartes").
+  String? cornerModifierSummary(TrackCorner corner) {
+    final parts = <String>[];
+    final tokenDelta = _enableWeatherAndPress
+        ? _weatherSetup.cornerSpeedLimitDelta(corner)
+        : 0;
+    if (tokenDelta != 0) {
+      parts.add('${tokenDelta > 0 ? '+$tokenDelta' : '$tokenDelta'} État piste');
+    }
+    final cardDelta = cardSpeedLimitAdjust;
+    if (cardDelta != 0) {
+      parts.add('${cardDelta > 0 ? '+$cardDelta' : '$cardDelta'} Cartes');
+    }
+    final overheat = cornerOverheatExtra(corner);
+    if (overheat > 0) {
+      parts.add('🔥+$overheat Virage dangereux');
+    }
+    if (parts.isEmpty) return null;
+    return 'base ${corner.speedLimit}, ${parts.join(', ')}';
+  }
+
   List<CrossedCornerEvent> get crossedCornersThisTurn =>
       _track.crossedCorners(
         fromProgress: _roundStartProgress,
@@ -675,6 +812,15 @@ class HeatGameController extends ChangeNotifier {
         boostUsed: _boostUsed,
         slipstreamUsed: _slipstreamUsed,
         cooldownsUsed: _cooldownsUsed,
+        superCoolUsed: _superCoolUsed,
+        draftUsed: _draftUsed,
+        reduceStressUsed: _reduceStressUsed,
+        flippedCardsThisRound: _flippedCardsThisRound,
+        chosenSpeedByCardId: Map<String, int>.from(_chosenSpeedByCardId),
+        scrapResolvedCount: _scrapResolvedCount,
+        salvageUsed: _salvageUsed,
+        accelerationUsedCount: _accelerationUsedCount,
+        declinedRefreshCardIds: Set<String>.from(_declinedRefreshCardIds),
         cornersResolved: _cornersResolved,
         lastCornerResults: List<CornerCheckResult>.from(_lastCornerResults),
         lastHeatNotice: _lastHeatNotice,
@@ -729,6 +875,15 @@ class HeatGameController extends ChangeNotifier {
     _boostUsed = s.boostUsed;
     _slipstreamUsed = s.slipstreamUsed;
     _cooldownsUsed = s.cooldownsUsed;
+    _superCoolUsed = s.superCoolUsed;
+    _draftUsed = s.draftUsed;
+    _reduceStressUsed = s.reduceStressUsed;
+    _flippedCardsThisRound = s.flippedCardsThisRound;
+    _chosenSpeedByCardId = Map<String, int>.from(s.chosenSpeedByCardId);
+    _scrapResolvedCount = s.scrapResolvedCount;
+    _salvageUsed = s.salvageUsed;
+    _accelerationUsedCount = s.accelerationUsedCount;
+    _declinedRefreshCardIds = Set<String>.from(s.declinedRefreshCardIds);
     _cornersResolved = s.cornersResolved;
     _lastCornerResults = List<CornerCheckResult>.from(s.lastCornerResults);
     _lastHeatNotice = s.lastHeatNotice;
@@ -861,6 +1016,12 @@ class HeatGameController extends ChangeNotifier {
     _superCoolUsed = 0;
     _draftUsed = 0;
     _reduceStressUsed = 0;
+    _flippedCardsThisRound = 0;
+    _chosenSpeedByCardId = {};
+    _scrapResolvedCount = 0;
+    _salvageUsed = 0;
+    _accelerationUsedCount = 0;
+    _declinedRefreshCardIds = {};
     _startedOnFloodedSpace = _track.isFloodedProgress(_carProgress);
     _cornersResolved = false;
     _lastCornerResults = const [];
@@ -1127,10 +1288,14 @@ class HeatGameController extends ChangeNotifier {
     _selectedCardIds.clear();
     _playerClutteredThisRound = chosen.any((c) => c.isHeat);
 
-    // Coût en Heat des cartes Bonus jouées (ex: Carte Blanche -1 Heat)
+    // Coût en Heat (Surchauffe obligatoire) des cartes Amélioration / Bonus jouées
     final cardHeatCost = chosen.fold<int>(0, (sum, c) => sum + c.heatCost);
     if (cardHeatCost > 0) {
-      _payHeat(cardHeatCost, reason: 'Carte Bonus Blanche');
+      final heatCardNames = chosen
+          .where((c) => c.heatCost > 0)
+          .map((c) => c.displayName)
+          .join(', ');
+      _payHeat(cardHeatCost, reason: 'Surchauffe ($heatCardNames)');
     }
 
     // 3. Figer l'ordre de résolution : TOUJOURS le pilote devant qui commence !
@@ -1296,31 +1461,71 @@ class HeatGameController extends ChangeNotifier {
 
   void _resolveRevealedCards() {
     var speed = 0;
-    final stressCards = _playArea.where((c) => c.isStress).toList();
     final revealedSummary = <String>[];
+    final initialCards = List<HeatCard>.from(_playArea);
 
-    for (final card in _playArea) {
-      if (card.speedValue != null) {
-        speed += card.speedValue!;
-        revealedSummary.add(card.displayName);
+    // 1. Règle p. 4 : toujours commencer par résoudre les symboles (+) (Stress & Améliorations +)
+    for (final card in initialCards) {
+      final flips = card.isStress ? 1 : card.boostFlipCount;
+      for (var i = 0; i < flips; i++) {
+        final reason =
+            card.isStress ? 'Stress (+)' : '${card.displayName} (+)';
+        final result = _flipUntilBasicCard(reason: reason);
+        if (result != null) {
+          _playArea.add(result);
+          _flippedCardsThisRound++;
+          speed += result.speedValue ?? 0;
+          revealedSummary.add('$reason → ${result.displayName}');
+        }
       }
     }
 
-    for (var i = 0; i < stressCards.length; i++) {
-      final result = _flipUntilBasicCard(reason: 'Stress (+)');
-      if (result != null) {
-        _playArea.add(result);
-        speed += result.speedValue ?? 0;
-        revealedSummary.add('Stress → ${result.displayName}');
+    // 2. Additionner les valeurs fixes (les cartes à choix multiple attendent le choix du joueur)
+    for (final card in initialCards) {
+      if (!card.hasSpeedChoices && card.speedValue != null) {
+        speed += card.speedValue!;
+        revealedSummary.add(card.displayName);
+      } else if (card.hasSpeedChoices) {
+        revealedSummary.add('${card.displayName} (choix en attente)');
       }
     }
 
     _turnSpeed = speed;
     _moveFloorProgress = _carProgress;
-    _pendingStepsToMove = speed;
-    _log(
-      'À ton tour (Étape 3) : ${revealedSummary.join(', ')} → Vitesse $_turnSpeed.',
-    );
+    if (pendingSpeedChoiceCards.isEmpty) {
+      _pendingStepsToMove = speed;
+      _log(
+        'À ton tour (Étape 3) : ${revealedSummary.join(', ')} → Vitesse $_turnSpeed.',
+      );
+    } else {
+      _pendingStepsToMove = 0;
+      _log(
+        'À ton tour (Étape 3) : ${revealedSummary.join(', ')} — choisis la valeur de tes cartes à choix multiple.',
+      );
+    }
+  }
+
+  /// Choisit la valeur de vitesse pour une carte à choix multiple (ex: Freins 1|2|3|4, R.P.M. 1|2) en Étape 3.
+  void selectSpeedChoice(String cardId, int value) {
+    if (_step != RoundStep.revealAndMove) return;
+    final idx = _playArea.indexWhere((c) => c.id == cardId);
+    if (idx == -1) return;
+    final card = _playArea[idx];
+    if (!card.speedChoices.contains(value)) return;
+    if (_chosenSpeedByCardId.containsKey(cardId)) return;
+
+    _pushUndoSnapshot();
+    _chosenSpeedByCardId[cardId] = value;
+    _turnSpeed += value;
+    _playerRoundDetails.add('${card.displayName} → choix $value');
+    _log('Étape 3 : ${card.displayName} réglée sur $value.');
+
+    if (pendingSpeedChoiceCards.isEmpty) {
+      _moveFloorProgress = _carProgress;
+      _pendingStepsToMove = _turnSpeed;
+      _log('Étape 3 : Vitesse finale $_turnSpeed — avance de $_turnSpeed cases.');
+    }
+    notifyListeners();
   }
 
   HeatCard? _flipUntilBasicCard({required String reason}) {
@@ -1412,7 +1617,11 @@ class HeatGameController extends ChangeNotifier {
   }
 
   void proceedFromRevealAndMove() {
-    if (_step != RoundStep.revealAndMove || _pendingStepsToMove > 0) return;
+    if (_step != RoundStep.revealAndMove ||
+        pendingSpeedChoiceCards.isNotEmpty ||
+        _pendingStepsToMove > 0) {
+      return;
+    }
     _pushUndoSnapshot();
     if (_adrenalineEligible) {
       _step = RoundStep.adrenaline;
@@ -1520,6 +1729,7 @@ class HeatGameController extends ChangeNotifier {
     );
     if (card != null) {
       _playArea.add(card);
+      _flippedCardsThisRound++;
       final add = card.speedValue ?? 0;
       _turnSpeed += add;
       _moveFloorProgress = _carProgress;
@@ -1579,16 +1789,147 @@ class HeatGameController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void proceedFromReact() {
-    if (_step != RoundStep.react || _pendingStepsToMove > 0) return;
+  /// Symbole obligatoire Rebuts # (Étape 5) : défausse les # premières cartes du paquet.
+  void applyScrap() {
+    if (!hasPendingScrap) return;
     _pushUndoSnapshot();
-    // Symbole Rafraîchir (Refresh) : remettre les cartes Refresh sur le haut de la pioche
-    final refreshed = _playArea.where((c) => c.hasRefresh).toList();
+    final toScrap = pendingScrapCount;
+    final scrappedNames = <String>[];
+    for (var i = 0; i < toScrap; i++) {
+      if (_drawPile.isEmpty) {
+        if (_discardPile.isEmpty) break;
+        _reshuffleDiscardIntoDraw(silent: true);
+      }
+      final card = _drawPile.removeLast();
+      _discardPile.add(card);
+      scrappedNames.add(card.displayName);
+    }
+    _scrapResolvedCount = totalScrapRequired;
+    _playerRoundDetails.add(
+      '🗑️ Rebuts : ${scrappedNames.length} carte(s) Pioche → Défausse',
+    );
+    _log(
+      'Étape 5 (Rebuts obligatoire) : ${scrappedNames.length} carte(s) défaussée(s) du paquet (${scrappedNames.join(', ')}).',
+    );
+    notifyListeners();
+  }
+
+  /// Symbole optionnel Sauvetage # (Étape 5) : choisit jusqu'à # cartes dans la défausse et les mélange dans le paquet.
+  void useSalvage(List<String> cardIds) {
+    if (!canUseSalvage || cardIds.isEmpty) return;
+    _pushUndoSnapshot();
+    final limit = remainingSalvage;
+    final picked = <HeatCard>[];
+    for (final id in cardIds) {
+      if (picked.length >= limit) break;
+      final idx = _discardPile.indexWhere((c) => c.id == id);
+      if (idx != -1) {
+        picked.add(_discardPile.removeAt(idx));
+      }
+    }
+    if (picked.isEmpty) return;
+    _drawPile.addAll(picked);
+    _drawPile.shuffle(_random);
+    _salvageUsed += picked.length;
+    final names = picked.map((c) => c.displayName).join(', ');
+    _playerRoundDetails.add(
+      '👁️ Sauvetage : ${picked.length} carte(s) Défausse → Pioche',
+    );
+    _log(
+      'Étape 5 (Sauvetage) : ${picked.length} carte(s) remélangée(s) dans le paquet ($names).',
+    );
+    notifyListeners();
+  }
+
+  /// Symbole optionnel Jeu direct (Étape 5) : joue une carte directement depuis la main.
+  void playDirectCard(HeatCard card) {
+    if (!canDirectPlayCard(card)) return;
+    _pushUndoSnapshot();
+    final idx = _hand.indexWhere((c) => c.id == card.id);
+    if (idx == -1) return;
+    final played = _hand.removeAt(idx);
+    _playArea.add(played);
+
+    if (played.heatCost > 0) {
+      _payHeat(played.heatCost, reason: 'Jeu direct (${played.displayName})');
+    }
+
+    var addedSpeed = played.speedValue ?? 0;
+    for (var i = 0; i < played.boostFlipCount; i++) {
+      final flipped = _flipUntilBasicCard(
+        reason: 'Jeu direct ${played.displayName} (+)',
+      );
+      if (flipped != null) {
+        _playArea.add(flipped);
+        _flippedCardsThisRound++;
+        addedSpeed += flipped.speedValue ?? 0;
+      }
+    }
+
+    if (addedSpeed > 0) {
+      _turnSpeed += addedSpeed;
+      _moveFloorProgress = _carProgress;
+      _pendingStepsToMove += addedSpeed;
+    }
+
+    _playerRoundDetails.add(
+      '✋ Jeu direct : ${played.displayName} (+$addedSpeed Vitesse)',
+    );
+    _log(
+      'Étape 5 (Jeu direct) : ${played.displayName} jouée depuis la main (+$addedSpeed Vitesse, total $_turnSpeed).',
+    );
+    notifyListeners();
+  }
+
+  /// Symbole optionnel Accélération (Étape 5) : +1 vitesse pour chaque carte retournée cette manche.
+  void activateAcceleration() {
+    if (!canUseAcceleration) return;
+    _pushUndoSnapshot();
+    final add = _flippedCardsThisRound;
+    _accelerationUsedCount++;
+    _turnSpeed += add;
+    _moveFloorProgress = _carProgress;
+    _pendingStepsToMove += add;
+    _playerRoundDetails.add(
+      '⚡ Accélération : +$add Vitesse ($add carte(s) retournée(s))',
+    );
+    _log(
+      'Étape 5 (Accélération) : +$add Vitesse et +$add cases ($add carte(s) retournée(s) cette manche, total $_turnSpeed).',
+    );
+    notifyListeners();
+  }
+
+  /// Symbole optionnel Récupération (fin d'Étape 5) : active ou désactive la remise sur le paquet pour une carte.
+  void toggleRefreshForCard(String cardId) {
+    if (_step != RoundStep.react) return;
+    if (_declinedRefreshCardIds.contains(cardId)) {
+      _declinedRefreshCardIds.remove(cardId);
+    } else {
+      _declinedRefreshCardIds.add(cardId);
+    }
+    notifyListeners();
+  }
+
+  void proceedFromReact() {
+    if (_step != RoundStep.react ||
+        _pendingStepsToMove > 0 ||
+        hasPendingScrap) {
+      return;
+    }
+    _pushUndoSnapshot();
+    // Symbole optionnel Récupération (Refresh) : remettre les cartes choisies sur le dessus de la pioche
+    final refreshed = _playArea
+        .where((c) => c.hasRefresh && isRefreshEnabledFor(c.id))
+        .toList();
     if (refreshed.isNotEmpty) {
-      _playArea.removeWhere((c) => c.hasRefresh);
+      final refreshedIds = refreshed.map((c) => c.id).toSet();
+      _playArea.removeWhere((c) => refreshedIds.contains(c.id));
       _drawPile.addAll(refreshed);
+      _playerRoundDetails.add(
+        '🔄 Récupération : ${refreshed.map((c) => c.displayName).join(', ')} → dessus de la pioche',
+      );
       _log(
-        'Étape 5 (Refresh) : ${refreshed.length} carte(s) replacée(s) sur la pioche.',
+        'Étape 5 (Récupération) : ${refreshed.length} carte(s) replacée(s) sur le dessus du paquet.',
       );
     }
     _step = RoundStep.slipstream;
@@ -1643,43 +1984,44 @@ class HeatGameController extends ChangeNotifier {
         _log('Étape 7 : Aucun virage franchi ce tour.');
       } else {
         var spunOutThisCheck = false;
-        final cardLimitAdjust =
-            _playArea.fold<int>(0, (sum, c) => sum + c.speedLimitAdjust);
         for (final event in crossed) {
-          final baseLimit = _enableWeatherAndPress
-              ? _weatherSetup.effectiveSpeedLimit(event.corner)
-              : event.corner.speedLimit;
-          final limit = max(1, baseLimit + cardLimitAdjust);
+          final limit = effectiveCornerSpeedLimit(event.corner);
+          final modSummary = cornerModifierSummary(event.corner);
           final baseExcess = max(0, _turnSpeed - limit);
-          final overheat = (baseExcess > 0 && _enableWeatherAndPress)
-              ? _weatherSetup.overheatExtraHeat(event.corner)
-              : 0;
+          final overheat =
+              baseExcess > 0 ? cornerOverheatExtra(event.corner) : 0;
           final excess = baseExcess + overheat;
 
           if (excess == 0) {
             results.add(
               CornerCheckResult(
                 corner: event.corner,
+                effectiveLimit: limit,
                 speed: _turnSpeed,
                 heatRequired: 0,
                 heatPaid: 0,
                 spunOut: false,
                 stressTaken: 0,
+                overheatExtra: 0,
+                modifierSummary: modSummary,
               ),
             );
             _log(
-              'Étape 7 : ${event.corner.name} (limite $limit) franchi à $_turnSpeed → OK !',
+              'Étape 7 : ${event.corner.name} (limite $limit${modSummary != null ? ' • $modSummary' : ''}) franchi à $_turnSpeed → OK !',
             );
           } else if (_engineHeat.length >= excess) {
             _payHeat(excess, reason: event.corner.name);
             results.add(
               CornerCheckResult(
                 corner: event.corner,
+                effectiveLimit: limit,
                 speed: _turnSpeed,
                 heatRequired: excess,
                 heatPaid: excess,
                 spunOut: false,
                 stressTaken: 0,
+                overheatExtra: overheat,
+                modifierSummary: modSummary,
               ),
             );
           } else {
@@ -1709,17 +2051,20 @@ class HeatGameController extends ChangeNotifier {
             _carLane = placed.lane;
             _gear = 1;
             _playerRoundDetails.add(
-              '💥 Tête-à-queue (${event.corner.name}) : manquait $missing🔥, +$actualStress Stress, levier → V1',
+              '💥 Tête-à-queue (${event.corner.name}, lim. $limit) : manquait $missing🔥, +$actualStress Stress, levier → V1',
             );
 
             results.add(
               CornerCheckResult(
                 corner: event.corner,
+                effectiveLimit: limit,
                 speed: _turnSpeed,
                 heatRequired: excess,
                 heatPaid: paid,
                 spunOut: true,
                 stressTaken: actualStress,
+                overheatExtra: overheat,
+                modifierSummary: modSummary,
               ),
             );
             _log(
@@ -1883,6 +2228,12 @@ class HeatGameController extends ChangeNotifier {
     _superCoolUsed = 0;
     _draftUsed = 0;
     _reduceStressUsed = 0;
+    _flippedCardsThisRound = 0;
+    _chosenSpeedByCardId = {};
+    _scrapResolvedCount = 0;
+    _salvageUsed = 0;
+    _accelerationUsedCount = 0;
+    _declinedRefreshCardIds = {};
     _startedOnFloodedSpace = _track.isFloodedProgress(_carProgress);
     _cornersResolved = false;
     _lastCornerResults = const [];
@@ -2097,6 +2448,12 @@ class HeatGameController extends ChangeNotifier {
         'superCoolUsed': _superCoolUsed,
         'draftUsed': _draftUsed,
         'reduceStressUsed': _reduceStressUsed,
+        'flippedCardsThisRound': _flippedCardsThisRound,
+        'chosenSpeedByCardId': _chosenSpeedByCardId,
+        'scrapResolvedCount': _scrapResolvedCount,
+        'salvageUsed': _salvageUsed,
+        'accelerationUsedCount': _accelerationUsedCount,
+        'declinedRefreshCardIds': _declinedRefreshCardIds.toList(),
         'cornersResolved': _cornersResolved,
         'drawPile': _drawPile.map((c) => c.toJson()).toList(),
         'hand': _hand.map((c) => c.toJson()).toList(),
@@ -2189,6 +2546,18 @@ class HeatGameController extends ChangeNotifier {
       ctrl._superCoolUsed = j['superCoolUsed'] as int? ?? 0;
       ctrl._draftUsed = j['draftUsed'] as int? ?? 0;
       ctrl._reduceStressUsed = j['reduceStressUsed'] as int? ?? 0;
+      ctrl._flippedCardsThisRound = j['flippedCardsThisRound'] as int? ?? 0;
+      final rawChosen = j['chosenSpeedByCardId'] as Map<String, dynamic>? ?? {};
+      ctrl._chosenSpeedByCardId = {
+        for (final e in rawChosen.entries) e.key: (e.value as num).toInt(),
+      };
+      ctrl._scrapResolvedCount = j['scrapResolvedCount'] as int? ?? 0;
+      ctrl._salvageUsed = j['salvageUsed'] as int? ?? 0;
+      ctrl._accelerationUsedCount = j['accelerationUsedCount'] as int? ?? 0;
+      ctrl._declinedRefreshCardIds =
+          (j['declinedRefreshCardIds'] as List<dynamic>? ?? [])
+              .cast<String>()
+              .toSet();
       ctrl._cornersResolved = j['cornersResolved'] as bool? ?? false;
 
       ctrl._drawPile = parseCards('drawPile');

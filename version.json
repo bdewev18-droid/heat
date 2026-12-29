@@ -1,6 +1,6 @@
 {
-  "version": "1.10.2",
-  "buildNumber": 14,
+  "version": "1.11.0",
+  "buildNumber": 15,
   "apkUrl": "https://github.com/bdewev18-droid/heat/releases/latest/download/app-release.apk",
-  "releaseNotes": "v1.10.2 (Build 14) : Ajout de 3 nouvelles cartes Sponsor officielles avec visuels photo authentiques (Moquette Progrip, Beewee Racecraft, Noctie Motorsport)."
+  "releaseNotes": "v1.11.0 (Build 15) : Intégration complète des Règles Avancées (Choix de vitesse, Boost +, Rebuts !, Sauvetage, Jeu direct, Accélération, Récupération), fiche règles au clic sur les cartes Amélioration (hors défausse) et prise en compte/affichage continu des modificateurs de virage (-1/+1) jusqu'au décompte final."
 }

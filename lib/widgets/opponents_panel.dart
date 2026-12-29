@@ -232,6 +232,16 @@ class _CompactBotCockpit extends StatelessWidget {
                                           enabled: true,
                                           cardColorKey:
                                               cardColorKeyFromColor(bot.color),
+                                          onTap: c.isUpgradeOrSpecial
+                                              ? () => showCardRuleInfoDialog(
+                                                    context,
+                                                    c,
+                                                    cardColorKey:
+                                                        cardColorKeyFromColor(
+                                                      bot.color,
+                                                    ),
+                                                  )
+                                              : null,
                                         ),
                                       )
                                       .toList(),

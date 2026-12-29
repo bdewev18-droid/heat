@@ -445,9 +445,17 @@ class _ChampionshipScreenState extends State<ChampionshipScreen> {
                 children: [
                   for (final card in _draftMarket)
                     InkWell(
-                      onTap: _draftedThisRace == null
-                          ? () => _pickDraftCard(card)
-                          : null,
+                      onTap: () => showCardRuleInfoDialog(
+                        context,
+                        card,
+                        actionLabel: _draftedThisRace == null
+                            ? 'Choisir cette carte (Draft)'
+                            : null,
+                        actionColor: HeatColors.trackGreen,
+                        onAction: _draftedThisRace == null
+                            ? () => _pickDraftCard(card)
+                            : null,
+                      ),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -498,7 +506,10 @@ class _ChampionshipScreenState extends State<ChampionshipScreen> {
                                 !_swapDoneThisRace &&
                                 _draftMarket.isNotEmpty)
                             ? () => _swapOwnedWithMarket(i, _draftMarket.first)
-                            : null,
+                            : () => showCardRuleInfoDialog(
+                                  context,
+                                  _ownedDraftCards[i],
+                                ),
                       ),
                   ],
                 ),

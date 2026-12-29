@@ -349,13 +349,13 @@ class TurnStepperPanel extends StatelessWidget {
       case RoundStep.playCards:
         return _buildPlayCardsStep();
       case RoundStep.botTurn:
-        return _buildBotTurnStep();
+        return _buildBotTurnStep(context);
       case RoundStep.revealAndMove:
         return _buildRevealAndMoveStep();
       case RoundStep.adrenaline:
         return _buildAdrenalineStep();
       case RoundStep.react:
-        return _buildReactStep();
+        return _buildReactStep(context);
       case RoundStep.slipstream:
         return _buildSlipstreamStep();
       case RoundStep.checkCorner:
@@ -369,7 +369,7 @@ class TurnStepperPanel extends StatelessWidget {
     }
   }
 
-  Widget _buildBotTurnStep() {
+  Widget _buildBotTurnStep(BuildContext context) {
     final outcome = controller.activeBotOutcome;
     final animating = controller.isBotAnimating;
     final nextDriver = controller.nextDriverInQueue;
@@ -460,6 +460,14 @@ class TurnStepperPanel extends StatelessWidget {
                           height: 68,
                           enabled: true,
                           cardColorKey: cardColorKeyFromColor(outcome.botColor),
+                          onTap: c.isUpgradeOrSpecial
+                              ? () => showCardRuleInfoDialog(
+                                    context,
+                                    c,
+                                    cardColorKey:
+                                        cardColorKeyFromColor(outcome.botColor),
+                                  )
+                              : null,
                         ),
                       ),
                     ],
@@ -668,6 +676,7 @@ class TurnStepperPanel extends StatelessWidget {
 
   Widget _buildRevealAndMoveStep() {
     final pending = controller.pendingStepsToMove;
+    final choiceCards = controller.pendingSpeedChoiceCards;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -680,19 +689,88 @@ class TurnStepperPanel extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        Text(
-          pending > 0
-              ? 'Il te reste $pending case(s) à avancer. Clique sur "+1 Case" ou sur la pastille "+1" sur la piste.'
-              : 'Déplacement terminé (${controller.turnSpacesMoved} cases avancées).',
-          style: const TextStyle(fontSize: 12.5, color: HeatColors.inkMuted),
-        ),
-        const SizedBox(height: 8),
-        _buildMovementButtonsRow(
-          onContinue: pending == 0 ? controller.proceedFromRevealAndMove : null,
-          continueLabel: controller.adrenalineEligible
-              ? 'Étape 4 : Adrénaline !'
-              : 'Étape 5 : Réagir',
-        ),
+        if (choiceCards.isNotEmpty) ...[
+          Container(
+            margin: const EdgeInsets.only(top: 4, bottom: 8),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: HeatColors.heatGold.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: HeatColors.heatOrange, width: 1.8),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'CHOIX DE VITESSE (Règles Avancées p. 4) :',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w900,
+                    color: HeatColors.navyHeader,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                ...choiceCards.map(
+                  (card) => Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '${card.displayName} →',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: HeatColors.inkDark,
+                          ),
+                        ),
+                        ...card.speedChoices.map(
+                          (val) => ElevatedButton(
+                            onPressed: () =>
+                                controller.selectSpeedChoice(card.id, val),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: HeatColors.navyHeader,
+                              foregroundColor: HeatColors.heatGold,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 6,
+                              ),
+                              minimumSize: const Size(42, 34),
+                            ),
+                            child: Text(
+                              '$val',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ] else ...[
+          Text(
+            pending > 0
+                ? 'Il te reste $pending case(s) à avancer. Clique sur "+1 Case" ou sur la pastille "+1" sur la piste.'
+                : 'Déplacement terminé (${controller.turnSpacesMoved} cases avancées).',
+            style: const TextStyle(fontSize: 12.5, color: HeatColors.inkMuted),
+          ),
+          const SizedBox(height: 8),
+          _buildMovementButtonsRow(
+            onContinue:
+                pending == 0 ? controller.proceedFromRevealAndMove : null,
+            continueLabel: controller.adrenalineEligible
+                ? 'Étape 4 : Adrénaline !'
+                : 'Étape 5 : Réagir',
+          ),
+        ],
       ],
     );
   }
@@ -738,18 +816,21 @@ class TurnStepperPanel extends StatelessWidget {
     );
   }
 
-  Widget _buildReactStep() {
+  Widget _buildReactStep(BuildContext context) {
     final pending = controller.pendingStepsToMove;
     final cooldowns = controller.remainingCooldowns;
     final heatInHand = controller.heatCardsInHandCount;
     final canCool = controller.canCooldownNow;
     final maxCoolNow = min(cooldowns, heatInHand);
+    final pendingScrap = controller.pendingScrapCount;
+    final directCards = controller.directPlayableCardsInHand;
+    final refreshCards = controller.refreshablePlayedCards;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text(
-          '5. Réagir — Refroidissement & Boost',
+          '5. Réagir — Symboles, Refroidissement & Boost',
           style: TextStyle(
             fontWeight: FontWeight.w900,
             fontSize: 14,
@@ -757,6 +838,52 @@ class TurnStepperPanel extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 6),
+
+        // Symbole OBLIGATOIRE : Rebuts (!)
+        if (pendingScrap > 0)
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: HeatColors.heatRed.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: HeatColors.heatRed, width: 2),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.delete_sweep,
+                      color: HeatColors.heatRed,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'REBUTS OBLIGATOIRE (!) : défausse les $pendingScrap première(s) carte(s) de ta pioche.',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w900,
+                          fontSize: 12.5,
+                          color: HeatColors.heatRed,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                ElevatedButton.icon(
+                  onPressed: controller.applyScrap,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: HeatColors.heatRed,
+                  ),
+                  icon: const Icon(Icons.delete_sweep, size: 17),
+                  label: Text('Appliquer Rebuts ($pendingScrap Pioche → Défausse)'),
+                ),
+              ],
+            ),
+          ),
 
         // Encart TRÈS EXPLICITE quand le joueur a des cartes Heat à renvoyer au moteur !
         if (canCool)
@@ -879,6 +1006,50 @@ class TurnStepperPanel extends StatelessWidget {
                       : 'Stress réduit',
                 ),
               ),
+            if (controller.salvageAvailable > 0)
+              ElevatedButton.icon(
+                onPressed: controller.canUseSalvage
+                    ? () => _showSalvageDialog(context)
+                    : null,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF00695C),
+                ),
+                icon: const Icon(Icons.visibility, size: 18),
+                label: Text(
+                  controller.remainingSalvage > 0
+                      ? 'Sauvetage (jusqu\'à ${controller.remainingSalvage} Déf. → Pioche)'
+                      : 'Sauvetage utilisé',
+                ),
+              ),
+            if (controller.accelerationCardsCount > 0)
+              ElevatedButton.icon(
+                onPressed: controller.canUseAcceleration
+                    ? controller.activateAcceleration
+                    : null,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFBF360C),
+                ),
+                icon: const Icon(Icons.flash_on, size: 18),
+                label: Text(
+                  controller.remainingAccelerationUses == 0
+                      ? 'Accélération utilisée'
+                      : controller.flippedCardsThisRound > 0
+                          ? 'Accélération (+${controller.flippedCardsThisRound} Vitesse)'
+                          : 'Accélération (0 carte retournée)',
+                ),
+              ),
+            for (final dCard in directCards)
+              ElevatedButton.icon(
+                onPressed: () => controller.playDirectCard(dCard),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: HeatColors.navyHeader,
+                  foregroundColor: HeatColors.heatGold,
+                ),
+                icon: const Icon(Icons.pan_tool_alt, size: 17),
+                label: Text(
+                  'Jeu direct : ${dCard.displayName}${dCard.heatCost > 0 ? ' (-${dCard.heatCost}🔥)' : ''}',
+                ),
+              ),
             ElevatedButton.icon(
               onPressed: (!controller.boostUsed &&
                       (controller.isFreeBoost ||
@@ -915,12 +1086,53 @@ class TurnStepperPanel extends StatelessWidget {
               ),
           ],
         ),
+        if (refreshCards.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text(
+                'Récupération (fin d\'étape 5) :',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: HeatColors.navyHeader,
+                ),
+              ),
+              for (final rCard in refreshCards)
+                FilterChip(
+                  selected: controller.isRefreshEnabledFor(rCard.id),
+                  selectedColor: HeatColors.cooldownBlue.withValues(alpha: 0.2),
+                  checkmarkColor: HeatColors.cooldownBlue,
+                  label: Text(
+                    '🔄 ${rCard.displayName} → dessus de la pioche',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  onSelected: (_) => controller.toggleRefreshForCard(rCard.id),
+                ),
+            ],
+          ),
+        ],
         if (pending > 0) ...[
           const SizedBox(height: 8),
           _buildMovementButtonsRow(onContinue: null, continueLabel: ''),
         ] else ...[
           const SizedBox(height: 8),
-          if (canCool)
+          if (pendingScrap > 0)
+            const Text(
+              '⚠️ Applique d\'abord Rebuts obligatoire (!) avant de passer à l\'étape 6.',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                color: HeatColors.heatRed,
+              ),
+            )
+          else if (canCool)
             OutlinedButton.icon(
               onPressed: controller.proceedFromReact,
               style: OutlinedButton.styleFrom(
@@ -938,6 +1150,90 @@ class TurnStepperPanel extends StatelessWidget {
             ),
         ],
       ],
+    );
+  }
+
+  Future<void> _showSalvageDialog(BuildContext context) async {
+    final maxPick = controller.remainingSalvage;
+    final discard = List<HeatCard>.from(controller.discardPile.reversed);
+    final selectedIds = <String>{};
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          backgroundColor: HeatColors.paperCard,
+          title: Text(
+            'Sauvetage — Choisis jusqu\'à $maxPick carte(s) (${selectedIds.length}/$maxPick)',
+            style: const TextStyle(
+              fontSize: 14.5,
+              fontWeight: FontWeight.w900,
+              color: HeatColors.navyHeader,
+            ),
+          ),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Sélectionne des cartes de ta défausse à remélanger dans ton paquet (Règles Avancées p. 4) :',
+                    style: TextStyle(fontSize: 12, color: HeatColors.inkMuted),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: discard.map((c) {
+                      final isSel = selectedIds.contains(c.id);
+                      final canPick = isSel || selectedIds.length < maxPick;
+                      return HeatCardWidget(
+                        card: c,
+                        width: 64,
+                        height: 92,
+                        selected: isSel,
+                        enabled: canPick,
+                        onTap: canPick
+                            ? () => setState(() {
+                                  if (isSel) {
+                                    selectedIds.remove(c.id);
+                                  } else {
+                                    selectedIds.add(c.id);
+                                  }
+                                })
+                            : null,
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Annuler'),
+            ),
+            ElevatedButton.icon(
+              onPressed: selectedIds.isEmpty
+                  ? null
+                  : () {
+                      Navigator.of(ctx).pop();
+                      controller.useSalvage(selectedIds.toList());
+                    },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF00695C),
+              ),
+              icon: const Icon(Icons.shuffle, size: 17),
+              label: Text(
+                'Remélanger (${selectedIds.length}) dans la pioche',
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1032,8 +1328,16 @@ class TurnStepperPanel extends StatelessWidget {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: crossed.map((e) {
-                final diff = controller.turnSpeed - e.corner.speedLimit;
-                final danger = diff > 0;
+                final effLimit = controller.effectiveCornerSpeedLimit(e.corner);
+                final modSummary = controller.cornerModifierSummary(e.corner);
+                final baseExcess = max(0, controller.turnSpeed - effLimit);
+                final overheat = baseExcess > 0
+                    ? controller.cornerOverheatExtra(e.corner)
+                    : 0;
+                final totalHeat = baseExcess + overheat;
+                final danger = totalHeat > 0;
+                final limitNote =
+                    modSummary != null ? ' ($modSummary)' : '';
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 4),
                   child: Row(
@@ -1048,8 +1352,8 @@ class TurnStepperPanel extends StatelessWidget {
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          '${e.corner.name} — Limite ${e.corner.speedLimit} '
-                          '${danger ? "→ 🔥 Défausser $diff Heat (Moteur → Défausse) !" : "→ Vitesse OK"}',
+                          '${e.corner.name} — Limite $effLimit$limitNote '
+                          '${danger ? "→ 🔥 Défausser $totalHeat Heat (Moteur → Défausse) !" : "→ Vitesse OK"}',
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w800,
@@ -1108,13 +1412,13 @@ class TurnStepperPanel extends StatelessWidget {
                   ),
                   child: Text(
                     r.spunOut
-                        ? 'TÊTE-À-QUEUE au ${r.corner.name} ! '
+                        ? 'TÊTE-À-QUEUE au ${r.corner.name} (limite ${r.effectiveLimit}${r.modifierSummary != null ? ' • ${r.modifierSummary}' : ''}) ! '
                             '(${r.heatRequired} Heat requis, ${r.heatPaid} payé) → '
                             'Retour avant le virage, +${r.stressTaken} Stress, vitesse 1.'
                         : (r.heatPaid > 0
-                            ? '🔥 ${r.corner.name} (limite ${r.corner.speedLimit}) : '
+                            ? '🔥 ${r.corner.name} (limite ${r.effectiveLimit}${r.modifierSummary != null ? ' • ${r.modifierSummary}' : ''}) : '
                                 '${r.heatPaid} Heat déplacée(s) Moteur → Défausse.'
-                            : '${r.corner.name} (limite ${r.corner.speedLimit}) : '
+                            : '${r.corner.name} (limite ${r.effectiveLimit}${r.modifierSummary != null ? ' • ${r.modifierSummary}' : ''}) : '
                                 'Virage parfaitement négocié !'),
                     style: const TextStyle(
                       fontSize: 12.5,
